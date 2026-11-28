@@ -1,5 +1,5 @@
 # deploy.sh uploads each release here, and the server downloads it from here
-# (docs/setup.md, "Deploy the app"). Everything in it can be built again from
+# (docs/deployment.md, "Deploy the app"). Everything in it can be built again from
 # the repo, so tearing the server down deletes it, objects and all.
 resource "aws_s3_bucket" "releases" {
   bucket        = local.release_bucket

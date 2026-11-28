@@ -1,5 +1,5 @@
 // Loads made-up teachers, classes and assignments for development. Run with
-// `npm run seed`; see docs/setup.md.
+// `npm run seed`; see docs/development.md.
 import { cognitoConfigFrom, cognitoErrorMessage, createCognitoClient } from "../auth/client.js";
 import { ensureUser } from "../auth/users.js";
 import { nextSundays } from "../dates.js";

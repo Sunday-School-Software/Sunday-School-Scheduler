@@ -1,7 +1,7 @@
 # The EC2 instance the app runs on, its IAM role, security group, Elastic IP
 # and DNS record, the domain's SES identity for sending email, and the bucket
 # deploy.sh ships releases through.
-# docs/setup.md ("Create the server") explains how to run this.
+# docs/deployment.md ("Create the server") explains how to run this.
 
 terraform {
   required_version = ">= 1.10"

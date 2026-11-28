@@ -3,7 +3,7 @@
 #   sudo journalctl -u sunday-school-api
 [Unit]
 Description=Sunday School Scheduler API
-Documentation=https://github.com/Sunday-School-Software/Sunday-School-Scheduler/blob/main/docs/setup.md#deploy-the-app
+Documentation=https://github.com/Sunday-School-Software/Sunday-School-Scheduler/blob/main/docs/deployment.md#deploy-the-app
 After=network-online.target
 Wants=network-online.target
 

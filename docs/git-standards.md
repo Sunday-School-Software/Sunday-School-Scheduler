@@ -36,10 +36,12 @@ Convention: a change is ready to merge into `main` only when every item below is
 **Scope:** the PR is one logical change, small enough to review in one sitting.
 - [ ] **Issue:** if there's a linked issue, the PR description says `Closes #N`.
 - [ ] **Acceptance criteria:** every acceptance criterion in the linked issue is met, or the PR says which ones aren't and why.
-- [ ] **Tests, lint, types, and build:** `npm test`, `npm run lint`, `npm run typecheck`, and `npm run build` pass in each project the change touches (`api/`, `web/`, or both). For `infra/`, `terraform fmt -check -recursive`, `terraform validate`, and `terraform test` pass instead, and so do `caddy fmt --diff` and `caddy validate` on `infra/Caddyfile` and `shellcheck` on `infra/deploy.sh` and `infra/install-release.sh`. CI runs these commands on every push and pull request for each project the change touches, and the PR's checks show the results. To run them yourself first, run them from inside that project's folder (see the [setup guide](setup.md)). If the change touches none of `api/`, `web/` and `infra/`, CI runs no checks and the PR says so.
+- [ ] **Tests, lint, types, and build:** `npm test`, `npm run lint`, `npm run typecheck`, and `npm run build` pass in each project the change touches (`api/`, `web/`, or both). For `infra/`, `terraform fmt -check -recursive`, `terraform validate`, and `terraform test` pass instead, and so do `caddy fmt --diff` and `caddy validate` on `infra/Caddyfile` and `shellcheck` on `infra/deploy.sh` and `infra/install-release.sh`. CI runs these commands on every push and pull request for each project the change touches, and the PR's checks show the results. To run them yourself first, run them from inside that project's folder (see [Run the checks yourself](development.md#run-the-checks-yourself)). If the change touches none of `api/`, `web/` and `infra/`, CI runs no checks and the PR says so.
 - [ ] **New tests:** new or changed behavior comes with tests that cover it.
 - [ ] **Docs:** each doc the change affects is updated in the same PR:
-  - How to install, run, test, or configure anything: [`docs/setup.md`](setup.md).
+  - How to get the app running locally for the first time: [`docs/setup.md`](setup.md), the quick start.
+  - Commands, settings, how the code is organized, tests, or CI: [`docs/development.md`](development.md).
+  - Anything in AWS, the server, or deploying: [`docs/deployment.md`](deployment.md).
   - Architecture, the data model, or a design decision: [`docs/design.md`](design.md).
   - How contributors work: [`CONTRIBUTING.md`](../CONTRIBUTING.md), this file, or [`docs/communication-norms.md`](communication-norms.md).
   - Work that was cut or deferred: [`docs/roadmap.md`](roadmap.md).

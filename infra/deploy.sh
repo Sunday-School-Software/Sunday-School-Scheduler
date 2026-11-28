@@ -3,7 +3,7 @@
 # root folder:
 #   infra/deploy.sh          # ships origin/main
 #   infra/deploy.sh <ref>    # ships another branch, tag or commit
-# docs/setup.md ("Deploy the app") explains what it needs and what it does.
+# docs/deployment.md ("Deploy the app") explains what it needs and what it does.
 #
 # It builds the commit itself, not the files in your working tree, so
 # uncommitted changes never reach the server.
@@ -23,7 +23,7 @@ die() {
 # Reading them needs the state bucket, so an expired AWS session fails here.
 output() {
   terraform -chdir="$infra" output -raw "$1" ||
-    die "Couldn't read Terraform's '$1' output (Terraform's error is above). See \"Deploy the app\" in docs/setup.md."
+    die "Couldn't read Terraform's '$1' output (Terraform's error is above). See \"Deploy the app\" in docs/deployment.md."
 }
 instance_id=$(output instance_id)
 region=$(output region)
@@ -107,7 +107,7 @@ done
 invocation StandardOutputContent || true
 if [[ $status != Success ]]; then
   invocation StandardErrorContent >&2
-  die "The install on the server ended with status $status. See the output above, and 'If a deploy fails' in docs/setup.md."
+  die "The install on the server ended with status $status. See the output above, and 'If a deploy fails' in docs/deployment.md."
 fi
 
 # The server checked the API itself. This checks the way users reach it,
