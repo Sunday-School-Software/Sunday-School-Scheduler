@@ -16,11 +16,9 @@ You need:
 - [Docker](https://docs.docker.com/get-started/get-docker/), running. Run `docker info` to check.
 - [curl](https://curl.se/download.html). It comes with macOS, most Linux distributions, and Windows 10 and later.
 
-The commands are for a Unix shell, such as the one on macOS or Linux. On Windows, use [WSL](https://learn.microsoft.com/en-us/windows/wsl/install) or Git Bash.
+The commands are for a Unix shell, such as the one on macOS or Linux. On Windows, consider using [WSL](https://learn.microsoft.com/en-us/windows/wsl/install) or Git Bash.
 
 ## Steps
-
-You'll have four terminals open by the end: DynamoDB Local, cognito-local, the API and the UI. Each step says which one to use.
 
 1. **Get the code.** In a new terminal:
 
@@ -29,11 +27,9 @@ You'll have four terminals open by the end: DynamoDB Local, cognito-local, the A
    cd Sunday-School-Scheduler
    ```
 
-   **Checkpoint:** `ls` lists `api`, `docs`, `infra` and `web`.
-
    If you plan to open a pull request, [fork the repository](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) first and clone your fork instead (see [the pull request process](../CONTRIBUTING.md#the-pull-request-process)).
 
-2. **Start DynamoDB Local**, the app's database, and leave it running:
+2. **Start DynamoDB Local**, the app's database, in the same terminal, and leave it running:
 
    ```sh
    docker run --rm -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory -sharedDb
@@ -41,7 +37,7 @@ You'll have four terminals open by the end: DynamoDB Local, cognito-local, the A
 
    **Checkpoint:** it prints `Initializing DynamoDB Local with the following configuration:` and keeps running. It keeps the data in memory, so stopping it deletes the table and everything in it. To get them back, repeat steps 5 and 7.
 
-3. **Start cognito-local**, which handles sign-in, in a second terminal, and leave it running:
+3. **Start cognito-local**, which handles sign-in, in a new terminal, and leave it running:
 
    ```sh
    docker run --rm -p 9229:9229 -v sunday-school-cognito:/app/.cognito jagregory/cognito-local
@@ -49,7 +45,7 @@ You'll have four terminals open by the end: DynamoDB Local, cognito-local, the A
 
    **Checkpoint:** it prints `Cognito Local running on http://0.0.0.0:9229`. It keeps the user pool and accounts in a Docker volume, so they're still there after you stop it.
 
-4. **Install the API.** In a third terminal, from the repository's folder:
+4. **Install the API.** In a new terminal, from the repository's folder:
 
    ```sh
    cd api
@@ -100,7 +96,7 @@ You'll have four terminals open by the end: DynamoDB Local, cognito-local, the A
    npm run dev
    ```
 
-   Then check it from any other terminal:
+   Then check it in a new terminal, from the repository's folder:
 
    ```sh
    curl http://localhost:3000/api/health
@@ -108,7 +104,7 @@ You'll have four terminals open by the end: DynamoDB Local, cognito-local, the A
 
    **Checkpoint:** it prints `{"status":"ok"}`.
 
-9. **Start the UI.** In a fourth terminal, from the repository's folder:
+9. **Start the UI**, in the same terminal as the check:
 
    ```sh
    cd web
@@ -122,7 +118,7 @@ You'll have four terminals open by the end: DynamoDB Local, cognito-local, the A
 
     **Checkpoint:** the dashboard opens with the heading **Your assignments** and lists Teacher A's Gospel Doctrine classes on the next 4 Sundays, each marked **Pending**. Click **Confirm** on one: it's marked **Confirmed**. `npm run seed` sets every class back to Pending.
 
-11. **Run the tests.** From the repository's folder, in any free terminal:
+11. **Run the tests.** In a new terminal, from the repository's folder:
 
     ```sh
     (cd api && npm test)
@@ -130,8 +126,6 @@ You'll have four terminals open by the end: DynamoDB Local, cognito-local, the A
     ```
 
     **Checkpoint:** both end with `Tests:` and every test passed. They don't need anything else running. A failure on a fresh clone, before you've changed anything, is worth [reporting](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/new/choose).
-
-You're running the app. To stop it, press Ctrl+C in each terminal. Next time, start from steps 2 and 3, then step 5 (DynamoDB Local forgot the table), step 7's `npm run seed`, and steps 8 and 9.
 
 To try signing up, click **Sign up** on the sign-in screen. cognito-local doesn't send email: it prints the verification code in its terminal (step 3). It differs from Cognito in AWS in a few other ways; see [cognito-local](development.md#in-cognito-local).
 
