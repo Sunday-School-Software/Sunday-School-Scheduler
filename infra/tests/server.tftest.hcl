@@ -316,7 +316,7 @@ run "api_env" {
       NODE_ENV=production
       PORT=3000
     EOT
-    error_message = "The API's settings should be the table, pool and region from the variables, on port 3000 (the Caddyfile's), sending email from the domain, which the emails link to."
+    error_message = "The API's settings should be the table, user pool and region from the variables, PORT=3000 (the port the Caddyfile forwards to), NODE_ENV=production, EMAIL_FROM=no-reply@<domain> and APP_URL=https://<domain>."
   }
 }
 
