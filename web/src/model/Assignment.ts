@@ -20,3 +20,9 @@ export interface Assignment {
   date: string;
   status: Status;
 }
+
+// A saved answer, and whether the leaders were emailed about it.
+export interface SavedResponse {
+  assignment: Assignment;
+  notified: boolean;
+}

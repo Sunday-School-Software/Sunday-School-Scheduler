@@ -307,6 +307,7 @@ run "api_env" {
 
   assert {
     condition     = output.api_env == <<-EOT
+      APP_URL=https://scheduler.example.org
       AWS_REGION=us-east-1
       COGNITO_CLIENT_ID=1example23456789abcdefghij
       COGNITO_USER_POOL_ID=us-east-1_AbCdEf123
@@ -315,7 +316,7 @@ run "api_env" {
       NODE_ENV=production
       PORT=3000
     EOT
-    error_message = "The API's settings should be the table, pool and region from the variables, on port 3000 (the Caddyfile's), sending email from the domain."
+    error_message = "The API's settings should be the table, pool and region from the variables, on port 3000 (the Caddyfile's), sending email from the domain, which the emails link to."
   }
 }
 

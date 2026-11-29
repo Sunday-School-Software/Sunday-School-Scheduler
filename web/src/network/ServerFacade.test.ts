@@ -277,14 +277,30 @@ describe("ServerFacade", () => {
     };
 
     it("puts the status with the token and returns the saved assignment", async () => {
-      const fetchMock = mockFetch(200, { assignment: saved });
+      const fetchMock = mockFetch(200, { assignment: saved, notified: true });
 
-      await expect(facade.updateAssignment("token-123", "c1", "confirmed")).resolves.toEqual(saved);
+      await expect(facade.updateAssignment("token-123", "c1", "confirmed")).resolves.toEqual({
+        assignment: saved,
+        notified: true,
+      });
 
       expect(fetchMock).toHaveBeenCalledWith("/api/assignments/c1", {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
         body: JSON.stringify({ status: "confirmed" }),
+      });
+    });
+
+    it.each([
+      ["false", false],
+      ["missing", undefined],
+      ["not a boolean", "true"],
+    ])("says the leaders weren't emailed when notified is %s", async (_, notified) => {
+      mockFetch(200, { assignment: saved, notified });
+
+      await expect(facade.updateAssignment("token-123", "c1", "confirmed")).resolves.toEqual({
+        assignment: saved,
+        notified: false,
       });
     });
 

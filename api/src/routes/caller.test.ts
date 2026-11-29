@@ -11,6 +11,7 @@ import {
   QueryCommand,
   ResourceNotFoundException,
 } from "@aws-sdk/client-dynamodb";
+import { SESv2Client } from "@aws-sdk/client-sesv2";
 import { mockClient } from "aws-sdk-client-mock";
 import type { Request } from "express";
 import request from "supertest";
@@ -18,6 +19,7 @@ import { createApp } from "../app.js";
 import { SEED_TEACHERS, seedItems } from "../db/seed.js";
 import { createAuthService } from "../services/auth.js";
 import { createClassService } from "../services/classes.js";
+import { createEmailService } from "../services/email.js";
 import { createUserService } from "../services/users.js";
 import {
   accessClaims,
@@ -40,6 +42,7 @@ const app = createApp({
   auth: createAuthService(new CognitoIdentityProviderClient({ region: "local" }), cognitoEnv, jwksFetcher([key])),
   users: createUserService(new DynamoDBClient({ region: "local" }), { DYNAMODB_TABLE: "test-table" }),
   classes: createClassService(new DynamoDBClient({ region: "local" }), { DYNAMODB_TABLE: "test-table" }),
+  email: createEmailService(new SESv2Client({ region: "local" }), {}),
 });
 // A protected route, mounted after createApp() like the routes in #37 and #38.
 app.get("/api/test/caller", (req, res) => {
@@ -253,6 +256,7 @@ describe("requireCaller", () => {
       }),
       users: createUserService(new DynamoDBClient({ region: "local" }), { DYNAMODB_TABLE: "test-table" }),
       classes: createClassService(new DynamoDBClient({ region: "local" }), { DYNAMODB_TABLE: "test-table" }),
+      email: createEmailService(new SESv2Client({ region: "local" }), {}),
     });
 
     const res = await request(offline).get("/api/anything").set("Authorization", `Bearer ${TOKEN}`);

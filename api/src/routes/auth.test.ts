@@ -18,11 +18,13 @@ import {
   UserNotFoundException,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { SESv2Client } from "@aws-sdk/client-sesv2";
 import { mockClient } from "aws-sdk-client-mock";
 import request from "supertest";
 import { createApp } from "../app.js";
 import { createAuthService } from "../services/auth.js";
 import { createClassService } from "../services/classes.js";
+import { createEmailService } from "../services/email.js";
 import { createUserService } from "../services/users.js";
 
 const PASSWORD = "Secret-password-1";
@@ -35,6 +37,7 @@ const app = createApp({
   auth: createAuthService(new CognitoIdentityProviderClient({ region: "local" }), env),
   users: createUserService(new DynamoDBClient({ region: "local" }), {}),
   classes: createClassService(new DynamoDBClient({ region: "local" }), {}),
+  email: createEmailService(new SESv2Client({ region: "local" }), {}),
 });
 
 const consoleSpies = (["log", "info", "warn", "error"] as const).map((method) =>

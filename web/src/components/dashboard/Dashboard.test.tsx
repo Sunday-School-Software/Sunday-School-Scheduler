@@ -157,8 +157,10 @@ describe("Dashboard", () => {
       return fetchMock;
     }
 
-    const saves = (assignment: Assignment) => (status: ResponseStatus) =>
-      Promise.resolve(response(200, { assignment: { ...assignment, status } }));
+    const saves =
+      (assignment: Assignment, notified = true) =>
+      (status: ResponseStatus) =>
+        Promise.resolve(response(200, { assignment: { ...assignment, status }, notified }));
 
     const putCalls = (fetchMock: ReturnType<typeof mockApi>) =>
       fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT");
@@ -211,6 +213,7 @@ describe("Dashboard", () => {
       expect(within(card).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
       expect(within(card).getByRole("button", { name: "Request a substitute" })).toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Warning/)).not.toBeInTheDocument();
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/assignments/c1",
         expect.objectContaining({
@@ -234,6 +237,42 @@ describe("Dashboard", () => {
       );
       await waitFor(() => expect(within(card).getByText("Substitute requested")).toBeInTheDocument());
       expect(within(card).getAllByRole("button").map((button) => button.textContent)).toEqual(["Confirm"]);
+    });
+
+    it("shows the class as saved, with a warning, when the leaders weren't emailed", async () => {
+      mockApi([pending], saves(pending, false));
+      const user = userEvent.setup();
+      renderDashboard();
+      const card = await findCard("Gospel Doctrine");
+
+      await user.click(within(card).getByRole("button", { name: "Confirm" }));
+
+      expect(await screen.findByText(/^Warning:/)).toHaveTextContent(
+        "Warning: Your answer is saved, but we couldn't email the Sunday School presidency. " +
+          "Please let them know yourself.",
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("is now marked Confirmed.");
+      expect(screen.getByRole("status")).toHaveTextContent("couldn't email the Sunday School presidency");
+      expect(within(card).getByText("Confirmed")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("clears the warning on the next answer", async () => {
+      let notified = false;
+      mockApi([pending], (status) =>
+        Promise.resolve(response(200, { assignment: { ...pending, status }, notified })),
+      );
+      const user = userEvent.setup();
+      renderDashboard();
+      const card = await findCard("Gospel Doctrine");
+      await user.click(within(card).getByRole("button", { name: "Confirm" }));
+      await screen.findByText(/^Warning:/);
+
+      notified = true;
+      await user.click(within(card).getByRole("button", { name: "Request a substitute" }));
+
+      await within(card).findByText("Substitute requested");
+      expect(screen.queryByText(/^Warning:/)).not.toBeInTheDocument();
     });
 
     it("lets a teacher change their answer", async () => {

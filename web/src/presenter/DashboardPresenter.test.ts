@@ -4,7 +4,7 @@ import type { Assignment } from "../model/Assignment.ts";
 import { ApiError, GENERIC_ERROR_MESSAGE, UnauthorizedError } from "../model/errors.ts";
 import { AuthService } from "../model/service/AuthService.ts";
 import { ClassService } from "../model/service/ClassService.ts";
-import { DashboardPresenter, type DashboardView } from "./DashboardPresenter.ts";
+import { DashboardPresenter, NOT_NOTIFIED_MESSAGE, type DashboardView } from "./DashboardPresenter.ts";
 
 describe("DashboardPresenter", () => {
   let mockView: DashboardView;
@@ -89,7 +89,10 @@ describe("DashboardPresenter", () => {
       ],
     ] as const)("saves %s, shows the saved assignment and names its status", async (status, message) => {
       const saved: Assignment = { ...pending, status };
-      when(mockClassService.updateAssignment("token-123", "c1", status)).thenResolve(saved);
+      when(mockClassService.updateAssignment("token-123", "c1", status)).thenResolve({
+        assignment: saved,
+        notified: true,
+      });
 
       await presenter.respond("token-123", "c1", status);
 
@@ -100,6 +103,24 @@ describe("DashboardPresenter", () => {
       verify(mockView.updateAssignment(deepEqual(saved))).once();
       verify(mockView.displaySuccessMessage(message)).once();
       verify(mockView.setIsSaving("c1", false)).once();
+      verify(mockView.displayErrorMessage(anything())).never();
+      verify(mockView.displayWarningMessage(anything())).never();
+    });
+
+    it("shows the saved assignment and warns that the leaders weren't emailed", async () => {
+      const saved: Assignment = { ...pending, status: "confirmed" };
+      when(mockClassService.updateAssignment(anything(), anything(), anything())).thenResolve({
+        assignment: saved,
+        notified: false,
+      });
+
+      await presenter.respond("token-123", "c1", "confirmed");
+
+      verify(mockView.updateAssignment(deepEqual(saved))).once();
+      verify(mockView.displaySuccessMessage(anything())).calledBefore(
+        mockView.displayWarningMessage(NOT_NOTIFIED_MESSAGE),
+      );
+      verify(mockView.displayWarningMessage(NOT_NOTIFIED_MESSAGE)).once();
       verify(mockView.displayErrorMessage(anything())).never();
     });
 
@@ -119,6 +140,7 @@ describe("DashboardPresenter", () => {
       verify(mockView.displayErrorMessage(message)).once();
       verify(mockView.updateAssignment(anything())).never();
       verify(mockView.displaySuccessMessage(anything())).never();
+      verify(mockView.displayWarningMessage(anything())).never();
       verify(mockView.setIsSaving("c1", false)).once();
     });
 

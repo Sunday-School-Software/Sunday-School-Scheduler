@@ -13,12 +13,12 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Workaround:** edit `api/src/db/seed.ts` and run `npm run seed` again (see [the seed data](development.md#the-seed-data)). Running it again doesn't create duplicates, and it resets every seeded assignment to pending.
 - **Tracked in:** [#34] (the seed script). Leaders building the schedule is [#48] (Milestone 2).
 
-### Nobody is notified when a teacher responds
+### Leaders are emailed only if the table has one
 
-- **What happens:** confirming or requesting a substitute saves the new status, but no email goes to the presidency.
-- **When it bites:** every response, until Milestone 2.
-- **Workaround:** none in the app.
-- **Tracked in:** [#47].
+- **What happens:** confirming or requesting a substitute emails every leader with an email address, but the app can't add leaders yet. Sign-up makes teachers, and the seed script makes no leaders. With no leader to email, the response is still saved, and the dashboard warns that the presidency wasn't emailed.
+- **When it bites:** every response, until a leader is in the table. Locally, the email also fails while `EMAIL_FROM` is blank.
+- **Workaround:** add a leader Person to the table by hand, with role `leader` and an email, keyed as in the [data model](data-model.md).
+- **Tracked in:** [#48] (leaders adding people). The emails themselves are [#47].
 
 ### "The next 4 Sundays" is a 28-day window on the server's date
 

@@ -1,5 +1,5 @@
 import { ServerFacade } from "../../network/ServerFacade.ts";
-import type { Assignment, ResponseStatus } from "../Assignment.ts";
+import type { Assignment, ResponseStatus, SavedResponse } from "../Assignment.ts";
 
 export class ClassService {
   private serverFacade = new ServerFacade();
@@ -9,12 +9,13 @@ export class ClassService {
     return this.serverFacade.listAssignments(token);
   }
 
-  // Saves the signed-in user's answer for one of their classes.
+  // Saves the signed-in user's answer for one of their classes, and says
+  // whether the leaders were emailed about it.
   public async updateAssignment(
     token: string,
     classId: string,
     status: ResponseStatus,
-  ): Promise<Assignment> {
+  ): Promise<SavedResponse> {
     return this.serverFacade.updateAssignment(token, classId, status);
   }
 }

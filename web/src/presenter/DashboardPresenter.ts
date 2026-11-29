@@ -11,8 +11,12 @@ export interface DashboardView extends SignedInView {
   // Replaces the shown assignment that has the same classId.
   updateAssignment: (assignment: Assignment) => void;
   displaySuccessMessage: (message: string) => void;
+  displayWarningMessage: (message: string) => void;
   clearMessages: () => void;
 }
+
+export const NOT_NOTIFIED_MESSAGE =
+  "Your answer is saved, but we couldn't email the Sunday School presidency. Please let them know yourself.";
 
 export class DashboardPresenter extends SignedInPresenter<DashboardView> {
   private _authService = new AuthService();
@@ -41,17 +45,25 @@ export class DashboardPresenter extends SignedInPresenter<DashboardView> {
   }
 
   // Confirms the class or requests a substitute. If the save fails, the
-  // assignment on screen keeps its old status.
+  // assignment on screen keeps its old status. If it's saved but the leaders
+  // weren't emailed, it still shows as saved, with a warning (design §4, step 7).
   public async respond(token: string, classId: string, status: ResponseStatus) {
     this.view.clearMessages();
     this.view.setIsSaving(classId, true);
     await this.doFailureReportingOperation(
       async () => {
-        const saved = await this.classService.updateAssignment(token, classId, status);
+        const { assignment: saved, notified } = await this.classService.updateAssignment(
+          token,
+          classId,
+          status,
+        );
         this.view.updateAssignment(saved);
         this.view.displaySuccessMessage(
           `${saved.className} on ${formatDate(saved.date)} is now marked ${STATUS_LABELS[saved.status]}.`,
         );
+        if (!notified) {
+          this.view.displayWarningMessage(NOT_NOTIFIED_MESSAGE);
+        }
       },
       () => this.view.setIsSaving(classId, false),
     );
