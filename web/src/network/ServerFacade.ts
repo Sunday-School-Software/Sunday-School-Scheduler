@@ -1,4 +1,10 @@
-import { STATUSES, type Assignment, type ResponseStatus, type Status } from "../model/Assignment.ts";
+import {
+  STATUSES,
+  type Assignment,
+  type ResponseStatus,
+  type SavedResponse,
+  type Status,
+} from "../model/Assignment.ts";
 import { ApiError, UnauthorizedError } from "../model/errors.ts";
 
 // The `error` field the API puts in every failed response, if there is one.
@@ -87,21 +93,23 @@ export class ServerFacade {
     return assignments;
   }
 
-  // Returns the assignment as the API saved it.
+  // Returns the assignment as the API saved it, and whether the leaders were
+  // emailed. Anything but notified: true counts as not emailed, so the teacher
+  // is never told the leaders know when they might not.
   public async updateAssignment(
     token: string,
     classId: string,
     status: ResponseStatus,
-  ): Promise<Assignment> {
+  ): Promise<SavedResponse> {
     const body = await this.request("PUT", `/api/assignments/${encodeURIComponent(classId)}`, {
       body: { status },
       token,
     });
-    const assignment = (body as { assignment?: unknown } | undefined)?.assignment;
+    const { assignment, notified } = (body ?? {}) as { assignment?: unknown; notified?: unknown };
     if (!isAssignment(assignment)) {
       throw new ApiError();
     }
-    return assignment;
+    return { assignment, notified: notified === true };
   }
 
   // Throws ApiError with the API's message for a 4xx, which says what the user

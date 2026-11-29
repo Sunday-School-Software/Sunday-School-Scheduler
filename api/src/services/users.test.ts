@@ -211,3 +211,64 @@ describe("linkAccount", () => {
     expect(mockDb.commandCalls(GetItemCommand)).toHaveLength(0);
   });
 });
+
+describe("listLeaders", () => {
+  const leaderItem = (personId: string, name: string, email?: string): Record<string, AttributeValue> => ({
+    pk: { S: `PERSON#${personId}` },
+    sk: { S: "PERSON" },
+    gsi1pk: { S: "PEOPLE" },
+    gsi1sk: { S: `leader#${name}#${personId}` },
+    person_id: { S: personId },
+    name: { S: name },
+    role: { S: "leader" },
+    ...(email && { email: { S: email } }),
+  });
+
+  it("returns every leader, from GSI1's leader# sort keys", async () => {
+    mockDb.on(QueryCommand).resolves({
+      Items: [leaderItem("p1", "Leader One", "one@example.com"), leaderItem("p2", "Leader Two")],
+    });
+
+    await expect(users.listLeaders()).resolves.toEqual([
+      { personId: "p1", name: "Leader One", role: "leader", email: "one@example.com" },
+      { personId: "p2", name: "Leader Two", role: "leader" },
+    ]);
+    expect(mockDb.commandCalls(QueryCommand)[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      IndexName: "GSI1",
+      KeyConditionExpression: "gsi1pk = :pk AND begins_with(gsi1sk, :role)",
+      ExpressionAttributeValues: { ":pk": { S: "PEOPLE" }, ":role": { S: "leader#" } },
+    });
+  });
+
+  it("reads every page", async () => {
+    mockDb
+      .on(QueryCommand)
+      .resolvesOnce({
+        Items: [leaderItem("p1", "Leader One", "one@example.com")],
+        LastEvaluatedKey: { pk: { S: "PERSON#p1" } },
+      })
+      .resolvesOnce({ Items: [leaderItem("p2", "Leader Two", "two@example.com")] });
+
+    const leaders = await users.listLeaders();
+
+    expect(leaders.map((leader) => leader.personId)).toEqual(["p1", "p2"]);
+    expect(mockDb.commandCalls(QueryCommand)[1]?.args[0].input.ExclusiveStartKey).toEqual({
+      pk: { S: "PERSON#p1" },
+    });
+  });
+
+  it("returns an empty list when the ward has no leaders", async () => {
+    mockDb.on(QueryCommand).resolves({ Items: [] });
+
+    await expect(users.listLeaders()).resolves.toEqual([]);
+  });
+
+  it("throws DatabaseUnavailableError when DynamoDB fails", async () => {
+    mockDb
+      .on(QueryCommand)
+      .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    await expect(users.listLeaders()).rejects.toBeInstanceOf(DatabaseUnavailableError);
+  });
+});

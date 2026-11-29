@@ -61,5 +61,6 @@ locals {
     COGNITO_USER_POOL_ID = var.cognito_user_pool_id
     COGNITO_CLIENT_ID    = var.cognito_client_id
     EMAIL_FROM           = "no-reply@${var.domain}"
+    APP_URL              = "https://${var.domain}"
   }
 }

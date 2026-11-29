@@ -11,6 +11,7 @@ import {
   type QueryCommandInput,
   type UpdateItemCommandInput,
 } from "@aws-sdk/client-dynamodb";
+import { MessageRejected, SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
 import { mockClient } from "aws-sdk-client-mock";
 import type { Express } from "express";
 import request from "supertest";
@@ -18,6 +19,7 @@ import { createApp } from "../app.js";
 import { SEED_TEACHERS, seedItems } from "../db/seed.js";
 import { createAuthService } from "../services/auth.js";
 import { createClassService } from "../services/classes.js";
+import { createEmailService } from "../services/email.js";
 import { createUserService } from "../services/users.js";
 import {
   accessClaims,
@@ -43,9 +45,32 @@ const assignmentsOf = (personId: string) =>
 // date, so the tests show that the route reads the frozen clock.
 const TODAY = new Date(2027, 0, 6, 9, 0);
 
+// Leaders, as the User Service stores them, in GSI1 under PEOPLE.
+const leaderItem = (personId: string, name: string, email?: string): Record<string, AttributeValue> => ({
+  pk: { S: `PERSON#${personId}` },
+  sk: { S: "PERSON" },
+  gsi1pk: { S: "PEOPLE" },
+  gsi1sk: { S: `leader#${name}#${personId}` },
+  person_id: { S: personId },
+  name: { S: name },
+  role: { S: "leader" },
+  ...(email && { email: { S: email } }),
+});
+const presidency = [
+  leaderItem("leader-1", "Leader One", "leader.one@example.com"),
+  leaderItem("leader-2", "Leader Two", "leader.two@example.com"),
+];
+// The leaders in the table for the current test.
+let leaders = presidency;
+
 const mockDb = mockClient(DynamoDBClient);
+const mockSes = mockClient(SESv2Client);
 const key = createSigningKey();
-const env = { DYNAMODB_TABLE: "test-table" };
+const env = {
+  DYNAMODB_TABLE: "test-table",
+  EMAIL_FROM: "no-reply@scheduler.example.org",
+  APP_URL: "https://scheduler.example.org",
+};
 let app: Express;
 let token: string;
 
@@ -73,12 +98,21 @@ beforeAll(() => {
   });
   // Signed after freezing, so the token's expiry is an hour after TODAY.
   token = signToken(key, accessClaims());
-  app = createApp({
-    auth: createAuthService(new CognitoIdentityProviderClient({ region: "local" }), cognitoEnv, jwksFetcher([key])),
-    users: createUserService(new DynamoDBClient({ region: "local" }), env),
-    classes: createClassService(new DynamoDBClient({ region: "local" }), env),
-  });
+  app = appWith(env);
 });
+
+function appWith(settings: Record<string, string>): Express {
+  const cognito = new CognitoIdentityProviderClient({ region: "local" });
+  return createApp(
+    {
+      auth: createAuthService(cognito, cognitoEnv, jwksFetcher([key])),
+      users: createUserService(new DynamoDBClient({ region: "local" }), settings),
+      classes: createClassService(new DynamoDBClient({ region: "local" }), settings),
+      email: createEmailService(new SESv2Client({ region: "local" }), settings),
+    },
+    settings,
+  );
+}
 
 afterAll(() => {
   jest.useRealTimers();
@@ -90,7 +124,13 @@ const consoleSpies = (["log", "info", "warn", "error"] as const).map((method) =>
 const logged = () => consoleSpies.flatMap((spy) => spy.mock.calls).map((args) => args.join(" "));
 
 const assignmentQueries = () =>
-  mockDb.commandCalls(QueryCommand).filter((call) => call.args[0].input.IndexName === "GSI1");
+  mockDb
+    .commandCalls(QueryCommand)
+    .filter(
+      (call) =>
+        call.args[0].input.IndexName === "GSI1" &&
+        call.args[0].input.ExpressionAttributeValues?.[":pk"]?.S !== "PEOPLE",
+    );
 
 const getAssignments = () => request(app).get("/api/assignments").set("Authorization", `Bearer ${token}`);
 
@@ -104,11 +144,19 @@ const assignmentIn = (classId: string, personId: string) => table.get(`CLASS#${c
 
 beforeEach(() => {
   mockDb.reset();
+  mockSes.reset();
+  mockSes.on(SendEmailCommand).resolves({ MessageId: "message-1" });
+  leaders = presidency;
   // The caller is Teacher A.
   mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [personA] });
   // Like DynamoDB, answer with the assignments of whoever the Query asks for.
+  // The leaders for a Query of PEOPLE.
   mockDb.on(QueryCommand, { IndexName: "GSI1" }).callsFake((input: QueryCommandInput) => {
     const pk = input.ExpressionAttributeValues?.[":pk"]?.S;
+    if (pk === "PEOPLE") {
+      const prefix = input.ExpressionAttributeValues?.[":role"]?.S ?? "";
+      return { Items: leaders.filter((item) => item.gsi1sk?.S?.startsWith(prefix)) };
+    }
     return { Items: items.filter((item: Record<string, AttributeValue>) => item.gsi1pk?.S === pk) };
   });
   // Like DynamoDB with attribute_exists(pk): update the item if it's there,
@@ -254,6 +302,7 @@ describe("PUT /api/assignments/:classId", () => {
   };
 
   const updates = () => mockDb.commandCalls(UpdateItemCommand);
+  const emails = () => mockSes.commandCalls(SendEmailCommand).map((call) => call.args[0].input);
   const tableBefore = () => new Map([...table].map(([key, item]) => [key, { ...item }]));
 
   it("confirms the caller's own assignment and returns it", async () => {
@@ -262,6 +311,7 @@ describe("PUT /api/assignments/:classId", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       assignment: { classId: ownClass, className: teacherA.className, date: sundays[0], status: "confirmed" },
+      notified: true,
     });
     expect(assignmentIn(ownClass, teacherA.personId)?.status).toEqual({ S: "confirmed" });
     expect(assignmentIn(ownClass, teacherA.personId)?.updated_at).toEqual({ S: TODAY.toISOString() });
@@ -308,6 +358,7 @@ describe("PUT /api/assignments/:classId", () => {
 
     expect(res.status).toBe(403);
     expect(res.body).toEqual({ error: "You're not assigned to that class." });
+    expect(emails()).toHaveLength(0);
     // It asked for the caller's own assignment to that class, which doesn't exist.
     expect(updates()[0]?.args[0].input.Key).toEqual({
       pk: { S: `CLASS#${otherClass}` },
@@ -346,6 +397,7 @@ describe("PUT /api/assignments/:classId", () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'Status must be "confirmed" or "substitute requested".' });
     expect(updates()).toHaveLength(0);
+    expect(emails()).toHaveLength(0);
   });
 
   it("returns 503 and logs the reason when DynamoDB is down for the write", async () => {
@@ -360,6 +412,7 @@ describe("PUT /api/assignments/:classId", () => {
     expect(res.body).toEqual(somethingWentWrong);
     expect(logged()).toEqual(["Updating an assignment failed: DynamoDB is down."]);
     expect(table).toEqual(before);
+    expect(emails()).toHaveLength(0);
   });
 
   it("returns 503 without writing when DynamoDB is down before the caller is identified", async () => {
@@ -388,5 +441,137 @@ describe("PUT /api/assignments/:classId", () => {
 
     expect(res.status).toBe(401);
     expect(mockDb.calls()).toHaveLength(0);
+    expect(emails()).toHaveLength(0);
+  });
+
+  describe("emailing the leaders", () => {
+    it("emails every leader once the confirmation is saved, with a link to the app", async () => {
+      const res = await putStatus(ownClass, { status: "confirmed" });
+
+      expect(res.status).toBe(200);
+      expect((res.body as { notified: boolean }).notified).toBe(true);
+      expect(emails()).toEqual([
+        {
+          FromEmailAddress: "Sunday School Scheduler <no-reply@scheduler.example.org>",
+          Destination: { ToAddresses: ["leader.one@example.com", "leader.two@example.com"] },
+          Content: {
+            Simple: {
+              Subject: { Data: "Teacher A confirmed Gospel Doctrine on Jan 10", Charset: "UTF-8" },
+              Body: {
+                Text: {
+                  Data:
+                    "Teacher A confirmed Gospel Doctrine on Jan 10.\n\n" +
+                    "Open Sunday School Scheduler: https://scheduler.example.org\n",
+                  Charset: "UTF-8",
+                },
+              },
+            },
+          },
+        },
+      ]);
+      expect(mockDb.commandCalls(UpdateItemCommand)).toHaveLength(1);
+      expect(logged()).toEqual([]);
+    });
+
+    it("says when a teacher requests a substitute", async () => {
+      await putStatus(ownClass, { status: "substitute requested" });
+
+      expect(emails()[0]?.Content?.Simple?.Subject?.Data).toBe(
+        "Teacher A requested a substitute for Gospel Doctrine on Jan 10",
+      );
+    });
+
+    it("leaves out leaders without an email, and emails each address once", async () => {
+      leaders = [
+        ...presidency,
+        leaderItem("leader-3", "Leader Three"),
+        leaderItem("leader-4", "Leader Four", "leader.one@example.com"),
+      ];
+
+      const res = await putStatus(ownClass, { status: "confirmed" });
+
+      expect((res.body as { notified: boolean }).notified).toBe(true);
+      expect(emails()[0]?.Destination?.ToAddresses).toEqual(["leader.one@example.com", "leader.two@example.com"]);
+    });
+
+    it("still saves and returns 200 with notified: false when SES fails", async () => {
+      mockSes.on(SendEmailCommand).rejects(
+        new MessageRejected({ message: "Email address is not verified: leader.one@example.com", $metadata: {} }),
+      );
+
+      const res = await putStatus(ownClass, { status: "confirmed" });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        assignment: { classId: ownClass, className: teacherA.className, date: sundays[0], status: "confirmed" },
+        notified: false,
+      });
+      expect(assignmentIn(ownClass, teacherA.personId)?.status).toEqual({ S: "confirmed" });
+      // The log names SES's error, but not the leaders' addresses SES quoted.
+      expect(logged()).toEqual(["Emailing the leaders failed: SES couldn't send the email (MessageRejected)."]);
+    });
+
+    it("still saves and returns 200 with notified: false when the leaders can't be read", async () => {
+      mockDb
+        .on(QueryCommand, { IndexName: "GSI1", ExpressionAttributeValues: { ":pk": { S: "PEOPLE" } } }, false)
+        .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+      const res = await putStatus(ownClass, { status: "confirmed" });
+
+      expect(res.status).toBe(200);
+      expect((res.body as { notified: boolean }).notified).toBe(false);
+      expect(assignmentIn(ownClass, teacherA.personId)?.status).toEqual({ S: "confirmed" });
+      expect(emails()).toHaveLength(0);
+      expect(logged()).toEqual(["Emailing the leaders failed: DynamoDB is down."]);
+    });
+
+    it.each([
+      ["has no leaders", []],
+      ["has no leader with an email", [leaderItem("leader-3", "Leader Three")]],
+    ])("returns 200 with notified: false, without emailing, when the ward %s", async (_name, wardLeaders) => {
+      leaders = wardLeaders;
+
+      const res = await putStatus(ownClass, { status: "confirmed" });
+
+      expect(res.status).toBe(200);
+      expect((res.body as { notified: boolean }).notified).toBe(false);
+      expect(assignmentIn(ownClass, teacherA.personId)?.status).toEqual({ S: "confirmed" });
+      expect(emails()).toHaveLength(0);
+      expect(logged()).toEqual(["Emailing the leaders failed: no leader has an email address."]);
+    });
+
+    it("returns notified: false when EMAIL_FROM isn't set", async () => {
+      const res = await request(appWith({ ...env, EMAIL_FROM: "" }))
+        .put(`/api/assignments/${ownClass}`)
+        .set("Authorization", `Bearer ${token}`)
+        .send({ status: "confirmed" });
+
+      expect(res.status).toBe(200);
+      expect((res.body as { notified: boolean }).notified).toBe(false);
+      expect(emails()).toHaveLength(0);
+    });
+
+    it("sends the email without a link when APP_URL isn't set", async () => {
+      await request(appWith({ ...env, APP_URL: "" }))
+        .put(`/api/assignments/${ownClass}`)
+        .set("Authorization", `Bearer ${token}`)
+        .send({ status: "confirmed" });
+
+      expect(emails()[0]?.Content?.Simple?.Body?.Text?.Data).toBe(
+        "Teacher A confirmed Gospel Doctrine on Jan 10.\n",
+      );
+    });
+
+    it("keeps the teacher's name on one line in the subject", async () => {
+      mockDb
+        .on(QueryCommand, { IndexName: "ByUser" })
+        .resolves({ Items: [{ ...personA, name: { S: "Teacher\r\nBcc: someone  A" } }] });
+
+      await putStatus(ownClass, { status: "confirmed" });
+
+      expect(emails()[0]?.Content?.Simple?.Subject?.Data).toBe(
+        "Teacher Bcc: someone A confirmed Gospel Doctrine on Jan 10",
+      );
+    });
   });
 });

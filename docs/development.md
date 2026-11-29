@@ -170,8 +170,10 @@ Then confirm an assignment with that token. `GET /api/assignments` lists the cla
 curl -X PUT -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
   -d '{"status":"confirmed"}' \
   http://localhost:3000/api/assignments/5eed0000-0000-4000-8000-0000000001a1
-# {"assignment":{"classId":"5eed0000-0000-4000-8000-0000000001a1","className":"Gospel Doctrine","date":"2026-11-15","status":"confirmed"}}
+# {"assignment":{"classId":"5eed0000-0000-4000-8000-0000000001a1","className":"Gospel Doctrine","date":"2026-11-15","status":"confirmed"},"notified":false}
 ```
+
+The API then emails every leader that has an email address, such as "Teacher A confirmed Gospel Doctrine on Nov 15", with a link to `APP_URL`. `notified` says whether that email went out. The seed data has no leaders, and `EMAIL_FROM` is blank locally, so it's `false` here and the dashboard warns that the presidency wasn't emailed. The response is saved either way.
 
 `{"status":"substitute requested"}` requests a substitute instead, and sending the same status again gives the same answer. Any other status gets `400`.
 

@@ -1,6 +1,7 @@
 import {
   ConditionalCheckFailedException,
   GetItemCommand,
+  paginateQuery,
   PutItemCommand,
   QueryCommand,
   type AttributeValue,
@@ -30,6 +31,8 @@ export interface UserService {
   // now that's always a new teacher. Linking to an existing Person with the
   // same email is #49.
   linkAccount(userId: string, account: { email: string; name: string }): Promise<Person>;
+  // Every leader, sorted by name, including any without an email.
+  listLeaders(): Promise<Person[]>;
 }
 
 function isRole(value: unknown): value is Role {
@@ -142,6 +145,29 @@ export function createUserService(client: DynamoDBClient, env: Env = process.env
         throw new Error(`PERSON#${userId} exists but isn't linked to user_id ${userId}.`);
       }
       return existing;
+    },
+
+    // Access pattern 8 in docs/data-model.md.
+    async listLeaders() {
+      const items: Record<string, AttributeValue>[] = [];
+      try {
+        const pages = paginateQuery(
+          { client },
+          {
+            TableName: tableNameFrom(env),
+            IndexName: "GSI1",
+            KeyConditionExpression: "gsi1pk = :pk AND begins_with(gsi1sk, :role)",
+            // gsi1sk is <role>#<name>#<person_id>, so this is the leaders, by name.
+            ExpressionAttributeValues: { ":pk": { S: "PEOPLE" }, ":role": { S: "leader#" } },
+          },
+        );
+        for await (const page of pages) {
+          items.push(...(page.Items ?? []));
+        }
+      } catch (err) {
+        throw databaseError(err, env);
+      }
+      return items.map(personFrom);
     },
   };
 }

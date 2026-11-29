@@ -32,6 +32,7 @@ export default function Dashboard(props: Props) {
   const [assignments, setAssignments] = useState<Assignment[] | null>(null);
   const [savingClassIds, setSavingClassIds] = useState<ReadonlySet<string>>(new Set());
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const { errorMessage, displayErrorMessage, clearErrorMessage } = useErrorMessage();
 
   const navigate = useNavigate();
@@ -57,9 +58,11 @@ export default function Dashboard(props: Props) {
         current,
       ),
     displaySuccessMessage: setSuccessMessage,
+    displayWarningMessage: setWarningMessage,
     clearMessages: () => {
       clearErrorMessage();
       setSuccessMessage(null);
+      setWarningMessage(null);
     },
     displayErrorMessage,
     clearSession,
@@ -102,11 +105,16 @@ export default function Dashboard(props: Props) {
           Your assignments
         </h1>
         <p className="mt-2">Your classes for the next 4 Sundays.</p>
-        {/* Always rendered, so screen readers announce a success message when it appears. */}
+        {/* Always rendered, so screen readers announce a success message or a warning when it appears. */}
         <div role="status">
           {isLoading && <p className="mt-6">Loading your assignments…</p>}
           {successMessage && (
             <p className="mt-6 text-green-800 dark:text-green-300">{successMessage}</p>
+          )}
+          {warningMessage && (
+            <p className="mt-2 font-medium text-amber-900 dark:text-amber-200">
+              Warning: {warningMessage}
+            </p>
           )}
         </div>
         <ErrorMessage message={errorMessage} className="mt-6" />

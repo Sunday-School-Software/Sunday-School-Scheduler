@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { SESv2Client } from "@aws-sdk/client-sesv2";
 import request from "supertest";
 import { createApp } from "../app.js";
 import { createAuthService } from "../services/auth.js";
 import { createClassService } from "../services/classes.js";
+import { createEmailService } from "../services/email.js";
 import { createUserService } from "../services/users.js";
 
 const PASSWORD = "Secret-password-1";
@@ -15,6 +17,7 @@ const app = createApp({
   auth: createAuthService(new CognitoIdentityProviderClient({}), {}),
   users: createUserService(new DynamoDBClient({}), {}),
   classes: createClassService(new DynamoDBClient({}), {}),
+  email: createEmailService(new SESv2Client({ region: "local" }), {}),
 });
 app.set("env", "development");
 
