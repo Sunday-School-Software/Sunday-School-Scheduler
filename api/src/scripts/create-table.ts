@@ -1,4 +1,4 @@
-// Creates the app's DynamoDB table. Run with `npm run db:create`; see docs/setup.md.
+// Creates the app's DynamoDB table. Run with `npm run db:create`; see docs/development.md.
 import { createDynamoClient, errorMessage, tableNameFrom } from "../db/client.js";
 import { ensureTable } from "../db/table.js";
 import { loadEnvFile } from "../env.js";

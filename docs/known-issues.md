@@ -10,7 +10,7 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 
 - **What happens:** there's no way to create classes or assign teachers in the app. People can sign up, but a new account starts as a teacher with no assignments. The seed script creates two made-up teachers (with `example.com` addresses), their Cognito accounts, classes on the next 4 Sundays and pending assignments.
 - **When it bites:** whenever you want different classes or assignments.
-- **Workaround:** edit `api/src/db/seed.ts` and run `npm run seed` again (see the [setup guide](setup.md#load-the-seed-data)). Running it again doesn't create duplicates, and it resets every seeded assignment to pending.
+- **Workaround:** edit `api/src/db/seed.ts` and run `npm run seed` again (see [the seed data](development.md#the-seed-data)). Running it again doesn't create duplicates, and it resets every seeded assignment to pending.
 - **Tracked in:** [#34] (the seed script). Leaders building the schedule is [#48] (Milestone 2).
 
 ### Nobody is notified when a teacher responds
@@ -40,7 +40,7 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 
 - **What happens:** there's no hosted copy yet. You run the API and UI on your own machine, and they still need the real Cognito pool and DynamoDB tables in AWS.
 - **When it bites:** you can't send someone a link to try it.
-- **Workaround:** follow the [setup guide](setup.md).
+- **Workaround:** follow the [quick start](setup.md).
 - **Tracked in:** [#30] (Milestone 2).
 
 ### Signing out doesn't stop a copied token from working
@@ -55,7 +55,7 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 ### `npm install` reports vulnerabilities
 
 - **What happens:** `npm install` reports 47 vulnerabilities in `api` and 51 in `web` (moderate and high).
-- **When it bites:** every install, when you follow the [setup guide](setup.md).
+- **When it bites:** every install, when you follow the [quick start](setup.md).
 - **Workaround:** safe to ignore for local development. All of them come from three file-matching libraries (picomatch, glob, minimatch) inside the development tools (Jest, ESLint, Vite). `npm audit --omit=dev` finds none in the packages the app runs with. Don't run `npm audit fix --force`: it makes breaking upgrades.
 - **Tracked in:** [#85].
 

@@ -4,24 +4,9 @@ The Sunday School Scheduler is a web app designed to help a Sunday School presid
 **Status**: Milestone 1 is done: a teacher can sign in, see their assignments for the next 4 Sundays, and confirm or ask for a substitute. It runs locally for now. Milestone 2 (the deployed MVP) is next (see the [milestones](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestones) and the [MVP plan](docs/mvp-plan.md)). See [known issues](docs/known-issues.md) for what doesn't work yet.
 
 ## Quickstart
-You need Git and Node.js 20.19+, 22.13+, or 24+. Versions 21 and 23 are not supported. Start the API:
+You need Git, Node.js 20.19+, 22.13+, or 24+, and Docker. The [quick start](docs/setup.md) takes you from a fresh clone to the app running on your machine, signed in, with the tests passing, in about 10 minutes. No AWS account needed.
 
-```sh
-git clone https://github.com/Sunday-School-Software/Sunday-School-Scheduler.git
-cd Sunday-School-Scheduler/api
-npm install
-npm run dev
-```
-
-Then start the UI in a second terminal, from the `Sunday-School-Scheduler` folder:
-
-```sh
-cd web
-npm install
-npm run dev
-```
-
-Open http://localhost:5173 to see the sign-in screen. Signing in needs the AWS settings and seed data in the [setup guide](docs/setup.md), which also covers running the tests and everything else.
+After that, the [development guide](docs/development.md) covers the commands, how the code is organized, tests and CI, and the [deployment guide](docs/deployment.md) covers putting the app on a server in AWS.
 
 ## Contributing
 Looking to become a contributor? See the [contributing guide](CONTRIBUTING.md) for guidance on where to start.

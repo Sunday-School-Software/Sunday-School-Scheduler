@@ -1,5 +1,5 @@
 // Creates the app's Cognito user pool and app client. Run with
-// `npm run cognito:create`; see docs/setup.md.
+// `npm run cognito:create`; see docs/development.md.
 import { cognitoErrorMessage, createCognitoClient, userPoolNameFrom } from "../auth/client.js";
 import { APP_CLIENT_NAME, ensureUserPool, type EnsureUserPoolResult } from "../auth/userPool.js";
 import { loadEnvFile } from "../env.js";

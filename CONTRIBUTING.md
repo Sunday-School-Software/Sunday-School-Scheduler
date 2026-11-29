@@ -6,7 +6,7 @@ By participating in this project, you agree to follow the [Code of Conduct](CODE
 
 ## How to get started
 
-1. Read the [setup guide](docs/setup.md) to get the project running locally.
+1. Follow the [quick start](docs/setup.md) to get the project running locally, then read the [development guide](docs/development.md).
 2. Find an issue you want to work on. The [`good first issue` list](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/labels/good%20first%20issue) is a good place to start, and anything in the Ready column of the [project board](https://github.com/orgs/Sunday-School-Software/projects/2) can be picked up.
 3. Comment on the issue saying you'd like to take it, and wait for a maintainer to assign you. See the [communication norms](docs/communication-norms.md) for communication rules and when to expect a reply.
 
