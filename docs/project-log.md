@@ -28,7 +28,7 @@ These entries, through 11/17/2026, were reconstructed by AI from the repo's comm
 | 11/14/2026 | Verified the caller's token on every API request | 0.5 |
 | 11/16/2026 | Built the login screen, the API route that lists a teacher's assignments for the next 4 Sundays (503 when DynamoDB is down), the teacher dashboard, the API route that confirms an assignment, and the dashboard's confirm and request-a-substitute buttons | 7 |
 | 11/17/2026 | Revised the communication norms, started this log | 0.5 |
-| **Total** | | **35.5** |
+| **Total** | | **10.25** |
 
 ## Logged hours
 
@@ -45,5 +45,5 @@ Hours logged as I work, starting 11/18/2026.
 | 11/21/2026 | Built the one-command deploy (#44): a script that builds the app, uploads it to S3 and installs it on the server through Systems Manager, a systemd service that restarts the API after a crash and starts it on boot, and rollback when the new version fails its health check; tested it in containers, had it reviewed and fixed what the review found; then created the production user pool, applied the Terraform and deployed it to the live server, fixing two bugs the first real deploy found | 1.5 |
 | 11/22/2026 | Built the Email Service (#100): the API's one place that sends email, a plain-text message to every leader through SES from no-reply@ on the app's domain, with a timeout so a hung send can't stall a teacher's click; learned how SES, the SDK's retries and SES mocking work first, then had it reviewed and fixed what the review found | 1 |
 | 11/28/2026 | Split the setup guide (#97): a local quick start with a checkpoint at every step, a development guide for contributors and a deployment guide for AWS, with every link to the old sections moved; followed the quick start on a fresh clone to check it, had it reviewed and fixed what the review found | 0.5 |
-| 11/28/2026 | Emailed the leaders when a teacher responds (#101): after a teacher confirms or asks for a substitute, the API emails every leader with a link to the app, and the dashboard warns if the email couldn't go out, while the answer stays saved; had it reviewed and fixed what the review found | 0.25 |
-| **Total** | | **9.5** |
+| 11/28/2026 | Emailed the leaders when a teacher responds (#101): after a teacher confirms or asks for a substitute, the API emails every leader with a link to the app, and the dashboard warns if the email couldn't go out, while the answer stays saved; had it reviewed and fixed what the review found | 1 |
+| **Total** | | **10.25** |
