@@ -30,9 +30,34 @@ export interface Assignment {
   status: Status;
 }
 
+// One teacher's place in a class on the schedule.
+export interface ScheduledTeacher {
+  personId: string;
+  personName: string;
+  status: Status;
+}
+
+// Whether a class has its teachers (see coverageOf()).
+export type Coverage = "covered" | "tentative" | "uncovered";
+
+// One class on the leaders' schedule, with everyone assigned to it.
+export interface ScheduledClass {
+  classId: string;
+  name: string;
+  // YYYY-MM-DD
+  date: string;
+  numTeachers: number;
+  coverage: Coverage;
+  // Sorted by name.
+  teachers: ScheduledTeacher[];
+}
+
 export interface ClassService {
   // The person's assignments dated within `dates`, soonest first.
   listAssignments(personId: string, dates: DateWindow): Promise<Assignment[]>;
+  // Every class dated within `dates` and who's assigned to it, sorted by date
+  // and then by name.
+  listSchedule(dates: DateWindow): Promise<ScheduledClass[]>;
   // Sets the status of the person's assignment to the class and returns the
   // saved assignment, or undefined if the person isn't assigned to it.
   update(classId: string, personId: string, status: ResponseStatus): Promise<Assignment | undefined>;
@@ -55,6 +80,46 @@ function assignmentFrom(item: Record<string, AttributeValue>): Assignment {
   }
   return { classId, className, date, status };
 }
+
+// Design §5: covered when every slot is filled and confirmed, tentative when
+// every slot is filled and someone hasn't answered, and uncovered when a slot
+// is empty or anyone asked for a substitute. Extra teachers fill no extra slot.
+export function coverageOf(numTeachers: number, statuses: readonly Status[]): Coverage {
+  if (statuses.length < numTeachers || statuses.includes("substitute requested")) {
+    return "uncovered";
+  }
+  return statuses.includes("pending") ? "tentative" : "covered";
+}
+
+function classFrom(item: Record<string, AttributeValue>): Omit<ScheduledClass, "coverage" | "teachers"> {
+  const classId = item.class_id?.S;
+  const name = item.name?.S;
+  const date = item.date?.S;
+  const numTeachers = Number(item.num_teachers?.N);
+  if (!classId || !name || !date || !Number.isInteger(numTeachers) || numTeachers < 1) {
+    throw new Error(
+      `The class item ${item.pk?.S ?? "(no pk)"} needs a class_id, a name, a date and a num_teachers of 1 or more.`,
+    );
+  }
+  return { classId, name, date, numTeachers };
+}
+
+function teacherFrom(item: Record<string, AttributeValue>): ScheduledTeacher & { classId: string } {
+  const classId = item.class_id?.S;
+  const personId = item.person_id?.S;
+  const personName = item.person_name?.S;
+  const status = item.status?.S;
+  if (!classId || !personId || !personName || !isStatus(status)) {
+    throw new Error(
+      `The assignment item ${item.pk?.S ?? "(no pk)"} ${item.sk?.S ?? "(no sk)"} needs a class_id, ` +
+        `a person_id, a person_name and a status of ${STATUSES.join(", ")}.`,
+    );
+  }
+  return { classId, personId, personName, status };
+}
+
+// Sorts strings the way people read them, so "class 10" comes after "class 9".
+const byName = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" }).compare;
 
 // The Class Service from design §4. Routes call this instead of DynamoDB.
 export function createClassService(client: DynamoDBClient, env: Env = process.env): ClassService {
@@ -89,6 +154,60 @@ export function createClassService(client: DynamoDBClient, env: Env = process.en
       }
 
       return items.map(assignmentFrom);
+    },
+
+    // Access pattern 5 in docs/data-model.md.
+    async listSchedule(dates) {
+      const items: Record<string, AttributeValue>[] = [];
+      try {
+        const pages = paginateQuery(
+          { client },
+          {
+            TableName: tableNameFrom(env),
+            IndexName: "GSI2",
+            KeyConditionExpression: "gsi2pk = :pk AND gsi2sk BETWEEN :from AND :to",
+            ExpressionAttributeValues: {
+              ":pk": { S: "SCHEDULE" },
+              ":from": { S: dates.from },
+              // Sort keys start with <date>#, so "~" takes in the whole last
+              // day, as in listAssignments().
+              ":to": { S: `${dates.to}~` },
+            },
+          },
+        );
+        for await (const page of pages) {
+          items.push(...(page.Items ?? []));
+        }
+      } catch (err) {
+        throw databaseError(err, env);
+      }
+
+      const classes = new Map<string, Omit<ScheduledClass, "coverage">>();
+      for (const item of items) {
+        if (item.sk?.S === "CLASS") {
+          const scheduled = classFrom(item);
+          classes.set(scheduled.classId, { ...scheduled, teachers: [] });
+        }
+      }
+      for (const item of items) {
+        if (item.sk?.S?.startsWith("ASSIGN#")) {
+          const { classId, ...teacher } = teacherFrom(item);
+          // GSI2 is eventually consistent, so an assignment can show up for a
+          // moment without its class. It has nowhere to go until the class does.
+          classes.get(classId)?.teachers.push(teacher);
+        }
+      }
+
+      return [...classes.values()]
+        .map((scheduled) => ({
+          ...scheduled,
+          coverage: coverageOf(
+            scheduled.numTeachers,
+            scheduled.teachers.map((teacher) => teacher.status),
+          ),
+          teachers: scheduled.teachers.sort((a, b) => byName(a.personName, b.personName)),
+        }))
+        .sort((a, b) => a.date.localeCompare(b.date) || byName(a.name, b.name));
     },
 
     // Access pattern 3 in docs/data-model.md ("The conditional write").
