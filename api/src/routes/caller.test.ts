@@ -13,7 +13,7 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import { SESv2Client } from "@aws-sdk/client-sesv2";
 import { mockClient } from "aws-sdk-client-mock";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import request from "supertest";
 import { createApp } from "../app.js";
 import { SEED_TEACHERS, seedItems } from "../db/seed.js";
@@ -29,7 +29,8 @@ import {
   signToken,
   USER_ID,
 } from "../testing/tokens.js";
-import { callerOf } from "./caller.js";
+import type { Role } from "../services/users.js";
+import { callerOf, requireLeader } from "./caller.js";
 
 const key = createSigningKey();
 const TOKEN = signToken(key, accessClaims());
@@ -48,6 +49,11 @@ const app = createApp({
 app.get("/api/test/caller", (req, res) => {
   res.json(callerOf(req));
 });
+// A leader-only route, like the ones in #103, #105 and #107.
+const leaderRoute = jest.fn((_req: Request, res: Response) => {
+  res.json({ ok: true });
+});
+app.get("/api/test/leader", requireLeader, leaderRoute);
 
 const consoleSpies = (["log", "info", "warn", "error"] as const).map((method) =>
   jest.spyOn(console, method).mockImplementation(() => {}),
@@ -286,6 +292,46 @@ describe("which routes need a signed-in caller", () => {
 
     expect(res.status).toBe(401);
     expect(res.body).toEqual(notSignedIn);
+  });
+});
+
+describe("requireLeader", () => {
+  // The seeded teacher's Person item, with another role.
+  const personWithRole = (role: Role) => {
+    const person = seedItems([teacher], new Map([[teacher.personId, USER_ID]]), ["2026-11-22"], new Date())[0]!;
+    return { ...person, role: { S: role }, gsi1sk: { S: `${role}#${teacher.name}#${teacher.personId}` } };
+  };
+
+  const getLeaderRoute = () => request(app).get("/api/test/leader").set("Authorization", `Bearer ${TOKEN}`);
+
+  beforeEach(() => {
+    leaderRoute.mockClear();
+  });
+
+  it.each(["leader", "admin"] as const)("lets a %s through to the route", async (role) => {
+    mockDb.on(QueryCommand).resolves({ Items: [personWithRole(role)] });
+
+    const res = await getLeaderRoute();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(leaderRoute).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 403 to a teacher without running the route", async () => {
+    const res = await getLeaderRoute();
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "Only leaders can do that." });
+    expect(leaderRoute).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 without a token, before checking the role", async () => {
+    const res = await request(app).get("/api/test/leader");
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual(notSignedIn);
+    expect(leaderRoute).not.toHaveBeenCalled();
   });
 });
 

@@ -46,4 +46,5 @@ Hours logged as I work, starting 11/18/2026.
 | 11/22/2026 | Built the Email Service (#100): the API's one place that sends email, a plain-text message to every leader through SES from no-reply@ on the app's domain, with a timeout so a hung send can't stall a teacher's click; learned how SES, the SDK's retries and SES mocking work first, then had it reviewed and fixed what the review found | 1 |
 | 11/28/2026 | Split the setup guide (#97): a local quick start with a checkpoint at every step, a development guide for contributors and a deployment guide for AWS, with every link to the old sections moved; followed the quick start on a fresh clone to check it, had it reviewed and fixed what the review found | 0.5 |
 | 11/28/2026 | Emailed the leaders when a teacher responds (#101): after a teacher confirms or asks for a substitute, the API emails every leader with a link to the app, and the dashboard warns if the email couldn't go out, while the answer stays saved; had it reviewed and fixed what the review found | 1 |
-| **Total** | | **10.25** |
+| 11/29/2026 | Let only leaders use leader routes (#102): one check the schedule, class and assignment routes will share, which gives teachers a 403, with tests for a leader, an admin and a teacher; had it reviewed and fixed what the review found | 0.25 |
+| **Total** | | **10.5** |
