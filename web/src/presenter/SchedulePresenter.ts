@@ -9,6 +9,7 @@ export interface ScheduleView extends SignedInView {
 
 export class SchedulePresenter extends SignedInPresenter<ScheduleView> {
   private _classService = new ClassService();
+  private latestRequest = 0;
 
   public constructor(view: ScheduleView) {
     super(view);
@@ -20,11 +21,24 @@ export class SchedulePresenter extends SignedInPresenter<ScheduleView> {
 
   public async loadSchedule(token: string) {
     this.view.setIsLoading(true);
-    await this.doFailureReportingOperation(
-      async () => {
-        this.view.setSchedule(await this.classService.listSchedule(token));
-      },
-      () => this.view.setIsLoading(false),
-    );
+    await this.fetchSchedule(token, () => this.view.setIsLoading(false));
+  }
+
+  // Gets the schedule again after a change, such as a new class, without the
+  // loading message, so the grid on screen stays until the new one arrives.
+  public async reloadSchedule(token: string) {
+    await this.fetchSchedule(token);
+  }
+
+  // Shows only the newest request's schedule. A leader can add a class while
+  // the first load is still out, and an older answer arriving last would hide it.
+  private async fetchSchedule(token: string, cleanupOperation?: () => void) {
+    const request = ++this.latestRequest;
+    await this.doFailureReportingOperation(async () => {
+      const schedule = await this.classService.listSchedule(token);
+      if (request === this.latestRequest) {
+        this.view.setSchedule(schedule);
+      }
+    }, cleanupOperation);
   }
 }

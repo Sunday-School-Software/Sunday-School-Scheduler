@@ -1,6 +1,6 @@
 import { ServerFacade } from "../../network/ServerFacade.ts";
 import type { Assignment, ResponseStatus, SavedResponse } from "../Assignment.ts";
-import type { ScheduledClass } from "../Schedule.ts";
+import type { Class, ScheduledClass } from "../Schedule.ts";
 
 export class ClassService {
   private serverFacade = new ServerFacade();
@@ -8,6 +8,17 @@ export class ClassService {
   // The signed-in user's assignments for the next 4 Sundays, soonest first.
   public async listAssignments(token: string): Promise<Assignment[]> {
     return this.serverFacade.listAssignments(token);
+  }
+
+  // Adds a class on one Sunday and returns it with its new ID. Leaders and
+  // admins only.
+  public async createClass(
+    token: string,
+    name: string,
+    date: string,
+    numTeachers: number,
+  ): Promise<Class> {
+    return this.serverFacade.createClass(token, name, date, numTeachers);
   }
 
   // Every class on the next 4 Sundays and who's assigned to it, sorted by date

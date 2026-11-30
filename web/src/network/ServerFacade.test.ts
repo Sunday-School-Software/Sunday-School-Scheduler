@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import type { Assignment } from "../model/Assignment.ts";
 import { ApiError, GENERIC_ERROR_MESSAGE, UnauthorizedError } from "../model/errors.ts";
-import type { ScheduledClass } from "../model/Schedule.ts";
+import type { Class, ScheduledClass } from "../model/Schedule.ts";
 import { ServerFacade } from "./ServerFacade.ts";
 
 const originalFetch = globalThis.fetch;
@@ -303,6 +303,59 @@ describe("ServerFacade", () => {
       mockFetch(503, { error: "DynamoDB couldn't be reached." });
 
       await expect(facade.listSchedule("token-123")).rejects.toThrow(new ApiError(GENERIC_ERROR_MESSAGE));
+    });
+  });
+
+  describe("createClass", () => {
+    const created: Class = { classId: "c1", name: "Gospel Doctrine", date: "2026-12-06", numTeachers: 2 };
+
+    it("posts the class with the token and returns the class the API saved", async () => {
+      const fetchMock = mockFetch(201, { class: created });
+
+      await expect(facade.createClass("token-123", "Gospel Doctrine", "2026-12-06", 2)).resolves.toEqual(created);
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ name: "Gospel Doctrine", date: "2026-12-06", numTeachers: 2 }),
+      });
+    });
+
+    it("keeps only the class's fields", async () => {
+      mockFetch(201, { class: { ...created, pk: "class#c1" } });
+
+      await expect(facade.createClass("token-123", "Gospel Doctrine", "2026-12-06", 2)).resolves.toEqual(created);
+    });
+
+    it("throws the API's message when it rejects the details", async () => {
+      mockFetch(400, { error: "The date must be a Sunday, written YYYY-MM-DD." });
+
+      const error = await facade.createClass("token-123", "Gospel Doctrine", "2026-12-07", 1).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).not.toBeInstanceOf(UnauthorizedError);
+      expect(error).toHaveProperty("message", "The date must be a Sunday, written YYYY-MM-DD.");
+    });
+
+    it.each([
+      ["has no class field", {}],
+      ["has a class without an ID", { class: { ...created, classId: "" } }],
+      ["has a class with a date that isn't YYYY-MM-DD", { class: { ...created, date: "Dec 6" } }],
+      ["has a class with no teacher slots", { class: { ...created, numTeachers: 0 } }],
+    ])("throws the generic message when the response %s", async (_, body) => {
+      mockFetch(201, body);
+
+      await expect(facade.createClass("token-123", "Gospel Doctrine", "2026-12-06", 1)).rejects.toThrow(
+        new ApiError(GENERIC_ERROR_MESSAGE),
+      );
+    });
+
+    it("throws UnauthorizedError when the API rejects the token", async () => {
+      mockFetch(401, { error: "You're not signed in." });
+
+      await expect(facade.createClass("token-123", "Gospel Doctrine", "2026-12-06", 1)).rejects.toThrow(
+        UnauthorizedError,
+      );
     });
   });
 

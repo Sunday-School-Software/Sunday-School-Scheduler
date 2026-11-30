@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { isSunday } from "../dates.js";
 import { DatabaseUnavailableError } from "../db/client.js";
-import type { Class, ClassService } from "../services/classes.js";
+import { DuplicateClassError, type Class, type ClassService } from "../services/classes.js";
 import { logFailure } from "./auth.js";
 import { requireLeader } from "./caller.js";
 
@@ -28,7 +28,7 @@ export function classesRouter(classService: ClassService): Router {
 
   // Adds a class on one Sunday with the number of teachers it needs (design §4,
   // "Who can do what"). Leaders and admins only, so a teacher gets 403 before
-  // the body is even read.
+  // the body is even read. A class with the same name on that Sunday gets 409.
   router.post("/", requireLeader, async (req, res) => {
     const details = classDetailsFrom(req.body);
     if ("error" in details) {
@@ -40,6 +40,10 @@ export function classesRouter(classService: ClassService): Router {
       const created = await classService.createClass(details);
       res.status(201).json({ class: created });
     } catch (err) {
+      if (err instanceof DuplicateClassError) {
+        res.status(409).json({ error: err.message });
+        return;
+      }
       logFailure("Creating a class", err);
       res
         .status(err instanceof DatabaseUnavailableError ? 503 : 500)

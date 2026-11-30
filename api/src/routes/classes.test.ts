@@ -78,6 +78,7 @@ const numTeachersError = { error: "The number of teachers must be a whole number
 beforeEach(() => {
   mockDb.reset();
   mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [callerItem("leader")] });
+  mockDb.on(QueryCommand, { IndexName: "GSI2" }).resolves({ Items: [] });
   mockDb.on(PutItemCommand).resolves({});
   consoleSpies.forEach((spy) => spy.mockClear());
 });
@@ -169,6 +170,28 @@ describe("POST /api/classes", () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual(error);
     expect(puts()).toHaveLength(0);
+  });
+
+  it("returns 409, without writing, when a class with the same name is on that Sunday", async () => {
+    mockDb.on(QueryCommand, { IndexName: "GSI2" }).resolves({
+      Items: [
+        {
+          pk: { S: "CLASS#c1" },
+          sk: { S: "CLASS" },
+          class_id: { S: "c1" },
+          name: { S: "Gospel Doctrine" },
+          date: { S: "2027-01-10" },
+          num_teachers: { N: "1" },
+        },
+      ],
+    });
+
+    const res = await postClass({ ...valid, name: "gospel doctrine" });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: "There's already a class called Gospel Doctrine on that Sunday." });
+    expect(puts()).toHaveLength(0);
+    expect(logged()).toEqual([]);
   });
 
   it("returns 400 for a body that isn't JSON", async () => {

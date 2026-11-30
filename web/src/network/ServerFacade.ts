@@ -9,6 +9,7 @@ import { ROLES, type Caller, type Role } from "../model/Caller.ts";
 import { ApiError, UnauthorizedError } from "../model/errors.ts";
 import {
   COVERAGES,
+  type Class,
   type Coverage,
   type ScheduledClass,
   type ScheduledTeacher,
@@ -82,7 +83,7 @@ function isScheduledTeacher(value: unknown): value is ScheduledTeacher {
   );
 }
 
-function isScheduledClass(value: unknown): value is ScheduledClass {
+function isClass(value: unknown): value is Class {
   if (typeof value !== "object" || value === null) {
     return false;
   }
@@ -92,10 +93,19 @@ function isScheduledClass(value: unknown): value is ScheduledClass {
     isNonEmptyString(item.name) &&
     isCalendarDate(item.date) &&
     Number.isInteger(item.numTeachers) &&
-    (item.numTeachers as number) >= 1 &&
-    COVERAGES.includes(item.coverage as Coverage) &&
-    Array.isArray(item.teachers) &&
-    item.teachers.every(isScheduledTeacher)
+    (item.numTeachers as number) >= 1
+  );
+}
+
+function isScheduledClass(value: unknown): value is ScheduledClass {
+  if (!isClass(value)) {
+    return false;
+  }
+  const { coverage, teachers } = value as Class & { coverage?: unknown; teachers?: unknown };
+  return (
+    COVERAGES.includes(coverage as Coverage) &&
+    Array.isArray(teachers) &&
+    teachers.every(isScheduledTeacher)
   );
 }
 
@@ -154,6 +164,30 @@ export class ServerFacade {
       throw new ApiError();
     }
     return schedule;
+  }
+
+  // Returns the class as the API saved it, with its new ID. A 400 throws
+  // ApiError with the API's message, which says what to fix.
+  public async createClass(
+    token: string,
+    name: string,
+    date: string,
+    numTeachers: number,
+  ): Promise<Class> {
+    const body = await this.request("POST", "/api/classes", {
+      body: { name, date, numTeachers },
+      token,
+    });
+    const created = (body as { class?: unknown } | undefined)?.class;
+    if (!isClass(created)) {
+      throw new ApiError();
+    }
+    return {
+      classId: created.classId,
+      name: created.name,
+      date: created.date,
+      numTeachers: created.numTeachers,
+    };
   }
 
   // Returns the assignment as the API saved it, and whether the leaders were

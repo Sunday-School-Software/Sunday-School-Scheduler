@@ -10,6 +10,25 @@ describe("SchedulePresenter", () => {
   let mockClassService: ClassService;
   let presenter: SchedulePresenter;
 
+  const schedule: ScheduledClass[] = [
+    {
+      classId: "c1",
+      name: "Gospel Doctrine",
+      date: "2026-12-06",
+      numTeachers: 1,
+      coverage: "covered",
+      teachers: [{ personId: "p1", personName: "Teacher A", status: "confirmed" }],
+    },
+    {
+      classId: "c2",
+      name: "Youth Sunday School",
+      date: "2026-12-06",
+      numTeachers: 2,
+      coverage: "uncovered",
+      teachers: [],
+    },
+  ];
+
   beforeEach(() => {
     mockView = mock<ScheduleView>();
     mockClassService = mock<ClassService>();
@@ -20,25 +39,6 @@ describe("SchedulePresenter", () => {
   });
 
   describe("loadSchedule", () => {
-    const schedule: ScheduledClass[] = [
-      {
-        classId: "c1",
-        name: "Gospel Doctrine",
-        date: "2026-12-06",
-        numTeachers: 1,
-        coverage: "covered",
-        teachers: [{ personId: "p1", personName: "Teacher A", status: "confirmed" }],
-      },
-      {
-        classId: "c2",
-        name: "Youth Sunday School",
-        date: "2026-12-06",
-        numTeachers: 2,
-        coverage: "uncovered",
-        teachers: [],
-      },
-    ];
-
     it("shows the schedule it gets with the token", async () => {
       when(mockClassService.listSchedule("token-123")).thenResolve(schedule);
 
@@ -85,6 +85,45 @@ describe("SchedulePresenter", () => {
       verify(mockView.clearSession()).calledBefore(mockView.navigateToLogin());
       verify(mockView.displayErrorMessage(anything())).never();
       verify(mockView.setSchedule(anything())).never();
+    });
+  });
+
+  describe("reloadSchedule", () => {
+    it("shows the schedule it gets without the loading message", async () => {
+      when(mockClassService.listSchedule("token-123")).thenResolve([]);
+
+      await presenter.reloadSchedule("token-123");
+
+      verify(mockView.setSchedule(deepEqual([]))).once();
+      verify(mockView.setIsLoading(anything())).never();
+      verify(mockView.displayErrorMessage(anything())).never();
+    });
+
+    it("shows the API's message and keeps the schedule on screen when it fails", async () => {
+      when(mockClassService.listSchedule(anything())).thenReject(new ApiError("Only leaders can do that."));
+
+      await presenter.reloadSchedule("token-123");
+
+      verify(mockView.displayErrorMessage("Only leaders can do that.")).once();
+      verify(mockView.setSchedule(anything())).never();
+      verify(mockView.setIsLoading(anything())).never();
+    });
+
+    it("keeps the newer schedule when an older request answers last", async () => {
+      const older: ScheduledClass[] = [];
+      let answerOlder: (schedule: ScheduledClass[]) => void = () => {};
+      when(mockClassService.listSchedule(anything()))
+        .thenReturn(new Promise((resolve) => (answerOlder = resolve)))
+        .thenResolve(schedule);
+
+      const load = presenter.loadSchedule("token-123");
+      await presenter.reloadSchedule("token-123");
+      answerOlder(older);
+      await load;
+
+      verify(mockView.setSchedule(deepEqual(schedule))).once();
+      verify(mockView.setSchedule(deepEqual(older))).never();
+      verify(mockView.setIsLoading(false)).once();
     });
   });
 });

@@ -67,7 +67,7 @@ The UI uses the Model-View-Presenter pattern, so the code that talks to the API 
 - **Presenters** in `web/src/presenter/` decide what happens: they call a service, then tell the view what to show. Presenters for signed-in screens extend `SignedInPresenter`, which sends the user back to the sign-in screen when the API rejects their token with 401.
 - **Services** in `web/src/model/service/` call the API through `ServerFacade` in `web/src/network/`, the only code that calls `fetch`.
 
-Every signed-in page sits inside `SignedInLayout` (`web/src/components/layout/`), which has the header and Sign out. It asks `GET /api/me` who's signed in before it shows the page, and pages read that person with `useCaller()`. Leaders and admins land on the schedule (`/schedule`) and can switch to their own assignments (`/assignments`) from the header; teachers land on their assignments, and `/schedule` sends them there too. Hiding the schedule is only for the teacher's convenience: the API refuses it to them anyway.
+Every signed-in page sits inside `SignedInLayout` (`web/src/components/layout/`), which has the header and Sign out. It asks `GET /api/me` who's signed in before it shows the page, and pages read that person with `useCaller()`. Leaders and admins land on the schedule (`/schedule`) and can switch to their own assignments (`/assignments`) from the header; teachers land on their assignments, and `/schedule` sends them there too. Hiding the schedule is only for the teacher's convenience: the API refuses it to them anyway. Leaders add a class with the form under the schedule, picking one of the next 4 Sundays and a name, which suggests the classes already on the schedule. Once the API saves it, the page gets the schedule again, so the class shows up without a reload.
 
 The signed-in user's access token is kept in `sessionStorage`, so reloading the page keeps them signed in and closing the tab signs them out.
 
@@ -194,7 +194,7 @@ curl -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
 # {"class":{"classId":"3f0c...","name":"Gospel Doctrine","date":"2026-12-06","numTeachers":1}} (201)
 ```
 
-The date must be a Sunday, written `YYYY-MM-DD`, and `numTeachers` a whole number, 1 or more. Anything else, or a blank name, gets `400` with a message saying what to fix. The new class shows up in `GET /api/schedule` as `uncovered` until it has its teachers.
+The date must be a Sunday, written `YYYY-MM-DD`, and `numTeachers` a whole number, 1 or more. Anything else, or a blank name, gets `400` with a message saying what to fix. A class with the same name on that Sunday, ignoring letter case and spaces, gets `409` (`{"error":"There's already a class called Gospel Doctrine on that Sunday."}`), and nothing is saved. The new class shows up in `GET /api/schedule` as `uncovered` until it has its teachers.
 
 ## Tests
 

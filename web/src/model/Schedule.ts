@@ -18,13 +18,17 @@ export interface ScheduledTeacher {
   status: Status;
 }
 
-// One class on the leaders' schedule, with everyone assigned to it.
-export interface ScheduledClass {
+// A class on one Sunday, as the API returns it when it's created.
+export interface Class {
   classId: string;
   name: string;
-  // YYYY-MM-DD
+  // YYYY-MM-DD, a Sunday
   date: string;
   numTeachers: number;
+}
+
+// One class on the leaders' schedule, with everyone assigned to it.
+export interface ScheduledClass extends Class {
   coverage: Coverage;
   // Sorted by name.
   teachers: ScheduledTeacher[];
