@@ -67,6 +67,8 @@ The UI uses the Model-View-Presenter pattern, so the code that talks to the API 
 - **Presenters** in `web/src/presenter/` decide what happens: they call a service, then tell the view what to show. Presenters for signed-in screens extend `SignedInPresenter`, which sends the user back to the sign-in screen when the API rejects their token with 401.
 - **Services** in `web/src/model/service/` call the API through `ServerFacade` in `web/src/network/`, the only code that calls `fetch`.
 
+Every signed-in page sits inside `SignedInLayout` (`web/src/components/layout/`), which has the header and Sign out. It asks `GET /api/me` who's signed in before it shows the page, and pages read that person with `useCaller()`. Leaders and admins land on the schedule (`/schedule`) and can switch to their own assignments (`/assignments`) from the header; teachers land on their assignments, and `/schedule` sends them there too. Hiding the schedule is only for the teacher's convenience: the API refuses it to them anyway.
+
 The signed-in user's access token is kept in `sessionStorage`, so reloading the page keeps them signed in and closing the tab signs them out.
 
 ## The DynamoDB table
@@ -178,6 +180,8 @@ The API then emails every leader that has an email address, such as "Teacher A c
 `{"status":"substitute requested"}` requests a substitute instead, and sending the same status again gives the same answer. Any other status gets `400`.
 
 Sign in as `teacher.b@example.com` to try changing Teacher A's assignments: the same command with Teacher B's token prints `{"error":"You're not assigned to that class."}` (403), and Teacher A's assignment doesn't change.
+
+`GET /api/me` returns the signed-in person's name and role, such as `{"name":"Teacher A","role":"teacher"}`, which the UI uses to decide whether to show the schedule.
 
 `GET /api/schedule` lists every class on the next 4 Sundays, who's assigned to it, and whether it's `covered` (every slot filled and confirmed), `tentative` (every slot filled, someone still pending) or `uncovered` (an empty slot or a substitute requested). Only leaders and admins can call it. The seed data has no leaders, so a seeded teacher's token gets `{"error":"Only leaders can do that."}` (403); [When things go wrong](#when-things-go-wrong) says how to make one a leader.
 

@@ -10,8 +10,9 @@ const originalFetch = globalThis.fetch;
 
 // jsdom has no fetch (or Response), so every test that renders a component
 // that calls the API must mock it. Build responses as plain objects. Each
-// path gets its own [status, body], and the dashboard loads assignments as
-// soon as it opens, so tests that reach it answer /api/assignments.
+// path gets its own [status, body]. Signed-in pages load the caller from
+// /api/me first, and the dashboard then loads /api/assignments, so tests that
+// reach it answer both.
 function mockFetch(responses: Record<string, [number, unknown]>) {
   const fetchMock = jest.fn<typeof fetch>((input) => {
     const [status, body] = (typeof input === "string" && responses[input]) || [404, {}];
@@ -26,6 +27,23 @@ function mockFetch(responses: Record<string, [number, unknown]>) {
 }
 
 const NO_ASSIGNMENTS: [number, unknown] = [200, { assignments: [] }];
+const TEACHER: [number, unknown] = [200, { name: "Teacher A", role: "teacher" }];
+const LEADER: [number, unknown] = [200, { name: "Sister Lee", role: "leader" }];
+const SCHEDULE: [number, unknown] = [
+  200,
+  {
+    schedule: [
+      {
+        classId: "c1",
+        name: "Gospel Doctrine",
+        date: "2026-12-06",
+        numTeachers: 1,
+        coverage: "tentative",
+        teachers: [{ personId: "p1", personName: "Teacher A", status: "pending" }],
+      },
+    ],
+  },
+];
 
 function renderApp(path: string) {
   render(
@@ -63,6 +81,7 @@ describe("App", () => {
   it("opens the dashboard after a successful sign-in", async () => {
     const fetchMock = mockFetch({
       "/api/login": [200, { accessToken: "token-123" }],
+      "/api/me": TEACHER,
       "/api/assignments": NO_ASSIGNMENTS,
     });
     const user = renderApp("/login");
@@ -88,11 +107,11 @@ describe("App", () => {
 
   it("keeps a signed-in user on the dashboard when they reload or open /login", async () => {
     sessionStorage.setItem(TOKEN_KEY, "token-123");
-    mockFetch({ "/api/assignments": NO_ASSIGNMENTS });
+    mockFetch({ "/api/me": TEACHER, "/api/assignments": NO_ASSIGNMENTS });
 
     renderApp("/login");
 
-    expect(screen.getByRole("heading", { name: "Your assignments" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Your assignments" })).toBeInTheDocument();
     expect(
       await screen.findByText("You have no assignments in the next 4 Sundays."),
     ).toBeInTheDocument();
@@ -100,7 +119,7 @@ describe("App", () => {
 
   it("returns to the login screen when the API rejects the token while loading assignments", async () => {
     sessionStorage.setItem(TOKEN_KEY, "expired-token");
-    mockFetch({ "/api/assignments": [401, { error: "You're not signed in." }] });
+    mockFetch({ "/api/me": TEACHER, "/api/assignments": [401, { error: "You're not signed in." }] });
 
     renderApp("/");
 
@@ -111,7 +130,11 @@ describe("App", () => {
 
   it("signs out, clears the token and returns to the login screen", async () => {
     sessionStorage.setItem(TOKEN_KEY, "token-123");
-    const fetchMock = mockFetch({ "/api/logout": [200, {}], "/api/assignments": NO_ASSIGNMENTS });
+    const fetchMock = mockFetch({
+      "/api/logout": [200, {}],
+      "/api/me": TEACHER,
+      "/api/assignments": NO_ASSIGNMENTS,
+    });
     const user = renderApp("/");
 
     await user.click(screen.getByRole("button", { name: "Sign out" }));
@@ -127,11 +150,84 @@ describe("App", () => {
     expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
+  it("lands a leader on the schedule, with links to their own assignments and back", async () => {
+    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    mockFetch({ "/api/me": LEADER, "/api/schedule": SCHEDULE, "/api/assignments": NO_ASSIGNMENTS });
+    const user = renderApp("/");
+
+    expect(await screen.findByRole("heading", { name: "Schedule" })).toBeInTheDocument();
+    expect(await screen.findByRole("row", { name: /Gospel Doctrine/ })).toHaveTextContent(
+      "Gospel DoctrineTentativeTeacher A: Pending",
+    );
+    expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute("aria-current", "page");
+
+    await user.click(screen.getByRole("link", { name: "Your assignments" }));
+
+    expect(screen.getByRole("heading", { name: "Your assignments" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("You have no assignments in the next 4 Sundays."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Schedule" }));
+
+    expect(screen.getByRole("heading", { name: "Schedule" })).toBeInTheDocument();
+  });
+
+  it("lands an admin on the schedule too", async () => {
+    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    mockFetch({ "/api/me": [200, { name: "Admin", role: "admin" }], "/api/schedule": SCHEDULE });
+
+    renderApp("/");
+
+    expect(await screen.findByRole("heading", { name: "Schedule" })).toBeInTheDocument();
+  });
+
+  it.each(["/", "/schedule"])("never shows a teacher who opens %s the schedule or its links", async (path) => {
+    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    const fetchMock = mockFetch({ "/api/me": TEACHER, "/api/assignments": NO_ASSIGNMENTS });
+
+    renderApp(path);
+
+    expect(await screen.findByRole("heading", { name: "Your assignments" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Schedule" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/schedule", expect.anything());
+  });
+
+  it("shows the error, and still lets the user sign out, when the API can't say who they are", async () => {
+    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    mockFetch({
+      "/api/me": [503, { error: "DynamoDB couldn't be reached." }],
+      "/api/logout": [200, {}],
+    });
+    const user = renderApp("/");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong. Please try again.");
+    expect(screen.queryByRole("heading", { name: "Your assignments" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Schedule" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("returns to the login screen when the API rejects the token while finding out who's signed in", async () => {
+    sessionStorage.setItem(TOKEN_KEY, "expired-token");
+    mockFetch({ "/api/me": [401, { error: "You're not signed in." }] });
+
+    renderApp("/schedule");
+
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
   it("walks a new person through signing up, verifying their email and signing in", async () => {
     const fetchMock = mockFetch({
       "/api/register": [201, {}],
       "/api/register/verify": [200, {}],
       "/api/login": [200, { accessToken: "token-123" }],
+      "/api/me": TEACHER,
       "/api/assignments": NO_ASSIGNMENTS,
     });
     const user = renderApp("/login");

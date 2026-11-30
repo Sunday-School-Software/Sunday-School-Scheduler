@@ -1,13 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { formatDate } from "../../dates.ts";
-import {
-  STATUS_LABELS,
-  type Assignment,
-  type ResponseStatus,
-  type Status,
-} from "../../model/Assignment.ts";
+import type { Assignment, ResponseStatus } from "../../model/Assignment.ts";
 import { DashboardPresenter, type DashboardView } from "../../presenter/DashboardPresenter.ts";
+import { StatusBadge } from "../badge/Badge.tsx";
 import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
 import { useSession, useSessionActions } from "../session/SessionHooks.ts";
@@ -15,14 +11,6 @@ import { useSession, useSessionActions } from "../session/SessionHooks.ts";
 interface Props {
   presenter?: DashboardPresenter;
 }
-
-// Every status shows its name as well as its color. Red is kept for errors, so
-// a substitute request, a normal answer, doesn't look like something broke.
-const badgeClasses: Record<Status, string> = {
-  pending: "bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-100",
-  confirmed: "bg-green-100 text-green-900 dark:bg-green-900/60 dark:text-green-100",
-  "substitute requested": "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100",
-};
 
 const buttonBase =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 aria-disabled:opacity-60";
@@ -87,54 +75,40 @@ export default function Dashboard(props: Props) {
   };
 
   return (
-    <>
-      <header className="border-b border-gray-300 dark:border-gray-700">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-4 px-4 py-3">
-          <p className="text-lg font-bold">Sunday School Scheduler</p>
-          <button
-            type="button"
-            onClick={() => void presenterRef.current!.logOut(token!)}
-            className="rounded-md border border-gray-400 px-3 py-1.5 font-medium hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:hover:bg-gray-800"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
-      <main className="mx-auto max-w-2xl px-4 py-8">
-        <h1 id="assignments-heading" className="text-2xl font-bold">
-          Your assignments
-        </h1>
-        <p className="mt-2">Your classes for the next 4 Sundays.</p>
-        {/* Always rendered, so screen readers announce a success message or a warning when it appears. */}
-        <div role="status">
-          {isLoading && <p className="mt-6">Loading your assignments…</p>}
-          {successMessage && (
-            <p className="mt-6 text-green-800 dark:text-green-300">{successMessage}</p>
-          )}
-          {warningMessage && (
-            <p className="mt-2 font-medium text-amber-900 dark:text-amber-200">
-              Warning: {warningMessage}
-            </p>
-          )}
-        </div>
-        <ErrorMessage message={errorMessage} className="mt-6" />
-        {!isLoading && assignments?.length === 0 && (
-          <p className="mt-6">You have no assignments in the next 4 Sundays.</p>
+    <main className="mx-auto max-w-2xl px-4 py-8">
+      <h1 id="assignments-heading" className="text-2xl font-bold">
+        Your assignments
+      </h1>
+      <p className="mt-2">Your classes for the next 4 Sundays.</p>
+      {/* Always rendered, so screen readers announce a success message or a warning when it appears. */}
+      <div role="status">
+        {isLoading && <p className="mt-6">Loading your assignments…</p>}
+        {successMessage && (
+          <p className="mt-6 text-green-800 dark:text-green-300">{successMessage}</p>
         )}
-        {!isLoading && assignments && assignments.length > 0 && (
-          <ul aria-labelledby="assignments-heading" className="mt-6 space-y-3">
-            {assignments.map((assignment) => (
-              <AssignmentCard
-                key={assignment.classId}
-                assignment={assignment}
-                isSaving={savingClassIds.has(assignment.classId)}
-                onRespond={(status) => respond(assignment.classId, status)}
-              />
-            ))}
-          </ul>
+        {warningMessage && (
+          <p className="mt-2 font-medium text-amber-900 dark:text-amber-200">
+            Warning: {warningMessage}
+          </p>
         )}
-      </main>
-    </>
+      </div>
+      <ErrorMessage message={errorMessage} className="mt-6" />
+      {!isLoading && assignments?.length === 0 && (
+        <p className="mt-6">You have no assignments in the next 4 Sundays.</p>
+      )}
+      {!isLoading && assignments && assignments.length > 0 && (
+        <ul aria-labelledby="assignments-heading" className="mt-6 space-y-3">
+          {assignments.map((assignment) => (
+            <AssignmentCard
+              key={assignment.classId}
+              assignment={assignment}
+              isSaving={savingClassIds.has(assignment.classId)}
+              onRespond={(status) => respond(assignment.classId, status)}
+            />
+          ))}
+        </ul>
+      )}
+    </main>
   );
 }
 
@@ -159,11 +133,7 @@ function AssignmentCard({ assignment, isSaving, onRespond }: AssignmentCardProps
         {assignment.className}
       </p>
       <p className="mt-2">
-        <span
-          className={`inline-block rounded-full px-2.5 py-0.5 text-sm font-medium ${badgeClasses[assignment.status]}`}
-        >
-          {STATUS_LABELS[assignment.status]}
-        </span>
+        <StatusBadge status={assignment.status} />
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {assignment.status !== "confirmed" && (

@@ -12,3 +12,15 @@ const dateFormat = new Intl.DateTimeFormat("en-US", {
 export function formatDate(date: string): string {
   return dateFormat.format(new Date(`${date}T00:00:00Z`));
 }
+
+const shortDateFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+// A YYYY-MM-DD date as "Nov 22", for tight spaces such as the schedule's
+// column headings. Formatted in UTC, as formatDate() is.
+export function formatShortDate(date: string): string {
+  return shortDateFormat.format(new Date(`${date}T00:00:00Z`));
+}
