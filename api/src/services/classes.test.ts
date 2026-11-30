@@ -11,7 +11,7 @@ import {
 import { mockClient } from "aws-sdk-client-mock";
 import { DatabaseUnavailableError } from "../db/client.js";
 import { SEED_TEACHERS, seedItems } from "../db/seed.js";
-import { createClassService, isResponseStatus } from "./classes.js";
+import { coverageOf, createClassService, isResponseStatus, type Status } from "./classes.js";
 
 const mockDb = mockClient(DynamoDBClient);
 const client = new DynamoDBClient({ region: "local" });
@@ -132,6 +132,211 @@ describe("listAssignments", () => {
     await expect(createClassService(client, {}).listAssignments(teacher.personId, window)).rejects.toThrow(
       "Set DYNAMODB_TABLE",
     );
+    expect(mockDb.commandCalls(QueryCommand)).toHaveLength(0);
+  });
+});
+
+// Class and assignment items as docs/data-model.md stores them in GSI2.
+const classItem = (classId: string, name: string, date: string, numTeachers = 1): Record<string, AttributeValue> => ({
+  pk: { S: `CLASS#${classId}` },
+  sk: { S: "CLASS" },
+  gsi2pk: { S: "SCHEDULE" },
+  gsi2sk: { S: `${date}#${classId}` },
+  class_id: { S: classId },
+  name: { S: name },
+  date: { S: date },
+  num_teachers: { N: String(numTeachers) },
+});
+const assignItem = (
+  classId: string,
+  date: string,
+  personId: string,
+  personName: string,
+  status: Status,
+): Record<string, AttributeValue> => ({
+  pk: { S: `CLASS#${classId}` },
+  sk: { S: `ASSIGN#${personId}` },
+  gsi2pk: { S: "SCHEDULE" },
+  gsi2sk: { S: `${date}#${classId}#${personId}` },
+  class_id: { S: classId },
+  person_id: { S: personId },
+  person_name: { S: personName },
+  status: { S: status },
+  class_name: { S: "(copied)" },
+  date: { S: date },
+});
+
+describe("coverageOf", () => {
+  it.each<[string, number, Status[], string]>([
+    ["every slot filled and confirmed", 2, ["confirmed", "confirmed"], "covered"],
+    ["more teachers than slots, all confirmed", 1, ["confirmed", "confirmed"], "covered"],
+    ["every slot filled, one pending", 2, ["confirmed", "pending"], "tentative"],
+    ["every slot filled, all pending", 1, ["pending"], "tentative"],
+    ["no one assigned", 1, [], "uncovered"],
+    ["an empty slot, even with the rest confirmed", 2, ["confirmed"], "uncovered"],
+    ["a substitute requested", 1, ["substitute requested"], "uncovered"],
+    ["a substitute requested alongside a pending teacher", 2, ["pending", "substitute requested"], "uncovered"],
+    ["a substitute requested in an extra slot", 1, ["confirmed", "substitute requested"], "uncovered"],
+  ])("is %s -> %s", (_name, numTeachers, statuses, coverage) => {
+    expect(coverageOf(numTeachers, statuses)).toBe(coverage);
+  });
+});
+
+describe("listSchedule", () => {
+  it("asks GSI2 for every class and assignment within the window", async () => {
+    mockDb.on(QueryCommand).resolves({ Items: [] });
+
+    await expect(classes.listSchedule(window)).resolves.toEqual([]);
+
+    const calls = mockDb.commandCalls(QueryCommand);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      IndexName: "GSI2",
+      KeyConditionExpression: "gsi2pk = :pk AND gsi2sk BETWEEN :from AND :to",
+      ExpressionAttributeValues: {
+        ":pk": { S: "SCHEDULE" },
+        ":from": { S: "2026-11-16" },
+        ":to": { S: "2026-12-14~" },
+      },
+    });
+  });
+
+  it("puts each class with its teachers and their coverage, by date and then name", async () => {
+    // In GSI2's order: by date, then class ID.
+    mockDb.on(QueryCommand).resolves({
+      Items: [
+        classItem("c2", "Youth Sunday School", "2026-11-22", 2),
+        assignItem("c2", "2026-11-22", "p3", "Teacher C", "pending"),
+        assignItem("c2", "2026-11-22", "p1", "Teacher A", "confirmed"),
+        classItem("c9", "Gospel Doctrine", "2026-11-22"),
+        assignItem("c9", "2026-11-22", "p2", "Teacher B", "confirmed"),
+        classItem("c1", "Gospel Doctrine", "2026-11-29"),
+      ],
+    });
+
+    await expect(classes.listSchedule(window)).resolves.toEqual([
+      {
+        classId: "c9",
+        name: "Gospel Doctrine",
+        date: "2026-11-22",
+        numTeachers: 1,
+        coverage: "covered",
+        teachers: [{ personId: "p2", personName: "Teacher B", status: "confirmed" }],
+      },
+      {
+        classId: "c2",
+        name: "Youth Sunday School",
+        date: "2026-11-22",
+        numTeachers: 2,
+        coverage: "tentative",
+        teachers: [
+          { personId: "p1", personName: "Teacher A", status: "confirmed" },
+          { personId: "p3", personName: "Teacher C", status: "pending" },
+        ],
+      },
+      {
+        classId: "c1",
+        name: "Gospel Doctrine",
+        date: "2026-11-29",
+        numTeachers: 1,
+        coverage: "uncovered",
+        teachers: [],
+      },
+    ]);
+  });
+
+  it("reads every page of results, even when a class and its teachers are split across pages", async () => {
+    mockDb
+      .on(QueryCommand)
+      .resolvesOnce({
+        Items: [classItem("c1", "Gospel Doctrine", "2026-11-22")],
+        LastEvaluatedKey: { pk: { S: "CLASS#c1" }, sk: { S: "CLASS" } },
+      })
+      .resolves({ Items: [assignItem("c1", "2026-11-22", "p1", "Teacher A", "substitute requested")] });
+
+    const schedule = await classes.listSchedule(window);
+
+    expect(mockDb.commandCalls(QueryCommand)).toHaveLength(2);
+    expect(schedule).toEqual([
+      expect.objectContaining({
+        classId: "c1",
+        coverage: "uncovered",
+        teachers: [{ personId: "p1", personName: "Teacher A", status: "substitute requested" }],
+      }),
+    ]);
+  });
+
+  it("leaves out an assignment whose class isn't in the results", async () => {
+    // GSI2 is eventually consistent, so a new class can lag behind its assignment.
+    mockDb.on(QueryCommand).resolves({
+      Items: [
+        classItem("c1", "Gospel Doctrine", "2026-11-22"),
+        assignItem("c1", "2026-11-22", "p1", "Teacher A", "confirmed"),
+        assignItem("c2", "2026-11-22", "p2", "Teacher B", "confirmed"),
+      ],
+    });
+
+    const schedule = await classes.listSchedule(window);
+
+    expect(schedule.map((scheduled) => scheduled.classId)).toEqual(["c1"]);
+    expect(schedule[0]?.teachers.map((teacher) => teacher.personId)).toEqual(["p1"]);
+  });
+
+  it.each([
+    ["no name", { name: undefined }],
+    ["no num_teachers", { num_teachers: undefined }],
+    ["a num_teachers of 0", { num_teachers: { N: "0" } }],
+    ["a num_teachers that isn't a whole number", { num_teachers: { N: "1.5" } }],
+  ])("throws for a class item with %s", async (_name, change) => {
+    const item = Object.fromEntries(
+      Object.entries({ ...classItem("c1", "Gospel Doctrine", "2026-11-22"), ...change }).filter(
+        ([, value]) => value !== undefined,
+      ),
+    ) as Record<string, AttributeValue>;
+    mockDb.on(QueryCommand).resolves({ Items: [item] });
+
+    await expect(classes.listSchedule(window)).rejects.toThrow("The class item CLASS#c1 needs a class_id");
+  });
+
+  it.each([
+    ["an unknown status", { status: { S: "maybe" } }],
+    ["no person_name", { person_name: undefined }],
+  ])("throws for an assignment item with %s", async (_name, change) => {
+    const item = Object.fromEntries(
+      Object.entries({ ...assignItem("c1", "2026-11-22", "p1", "Teacher A", "pending"), ...change }).filter(
+        ([, value]) => value !== undefined,
+      ),
+    ) as Record<string, AttributeValue>;
+    mockDb.on(QueryCommand).resolves({ Items: [classItem("c1", "Gospel Doctrine", "2026-11-22"), item] });
+
+    await expect(classes.listSchedule(window)).rejects.toThrow(
+      "The assignment item CLASS#c1 ASSIGN#p1 needs a class_id, a person_id, a person_name",
+    );
+  });
+
+  it("throws DatabaseUnavailableError when DynamoDB fails", async () => {
+    mockDb
+      .on(QueryCommand)
+      .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    const err = await classes.listSchedule(window).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DatabaseUnavailableError);
+    expect(err).toHaveProperty("message", "DynamoDB is down.");
+  });
+
+  it("throws a plain Error when the table doesn't exist, since retrying won't help", async () => {
+    mockDb
+      .on(QueryCommand)
+      .rejects(new ResourceNotFoundException({ message: "Requested resource not found", $metadata: {} }));
+
+    const err = await classes.listSchedule(window).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(DatabaseUnavailableError);
+    expect(err).toHaveProperty("message", "Requested resource not found");
+  });
+
+  it("throws without querying when DYNAMODB_TABLE isn't set", async () => {
+    await expect(createClassService(client, {}).listSchedule(window)).rejects.toThrow("Set DYNAMODB_TABLE");
     expect(mockDb.commandCalls(QueryCommand)).toHaveLength(0);
   });
 });
