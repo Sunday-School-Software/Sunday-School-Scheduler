@@ -64,3 +64,15 @@ export function callerOf(req: Request): Person {
   }
   return req.caller;
 }
+
+// Lets only leaders and admins through to the routes after it ("Who can do
+// what", design §4), and gives anyone else 403. Put it after requireCaller(),
+// for example router.get("/", requireLeader, handler).
+export const requireLeader: RequestHandler = (req, res, next) => {
+  const { role } = callerOf(req);
+  if (role !== "leader" && role !== "admin") {
+    res.status(403).json({ error: "Only leaders can do that." });
+    return;
+  }
+  next();
+};
