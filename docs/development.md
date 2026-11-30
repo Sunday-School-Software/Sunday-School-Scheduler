@@ -185,6 +185,17 @@ Sign in as `teacher.b@example.com` to try changing Teacher A's assignments: the 
 
 `GET /api/schedule` lists every class on the next 4 Sundays, who's assigned to it, and whether it's `covered` (every slot filled and confirmed), `tentative` (every slot filled, someone still pending) or `uncovered` (an empty slot or a substitute requested). Only leaders and admins can call it. The seed data has no leaders, so a seeded teacher's token gets `{"error":"Only leaders can do that."}` (403); [When things go wrong](#when-things-go-wrong) says how to make one a leader.
 
+`POST /api/classes` adds a class, also for leaders and admins only. With a leader's token:
+
+```sh
+curl -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+  -d '{"name":"Gospel Doctrine","date":"2026-12-06","numTeachers":1}' \
+  http://localhost:3000/api/classes
+# {"class":{"classId":"3f0c...","name":"Gospel Doctrine","date":"2026-12-06","numTeachers":1}} (201)
+```
+
+The date must be a Sunday, written `YYYY-MM-DD`, and `numTeachers` a whole number, 1 or more. Anything else, or a blank name, gets `400` with a message saying what to fix. The new class shows up in `GET /api/schedule` as `uncovered` until it has its teachers.
+
 ## Tests
 
 Each project has its own tests, run with [Jest](https://jestjs.io/) by `npm test` in its folder. They don't need the API running, an AWS account, or network access. `npm test` exits with a non-zero code if any test fails.
@@ -253,4 +264,4 @@ For problems while following the quick start, see [When a step fails](setup.md#w
 - **A seeded account signs in to an empty dashboard.** No Person in the table had that account's ID, so the API made a new teacher for it, as it does for someone who just signed up. Usually `DYNAMODB_TABLE` and `COGNITO_USER_POOL_ID` are for different environments, or the table was emptied (DynamoDB Local forgets everything when it stops) after `npm run seed`. Check the two settings, then run `npm run seed` again. It removes the teacher the API made and links the account to its seeded Person.
 - **A route answers `{"error":"Verify your email address before you continue."}` (403).** The account's email was changed in Cognito and the new address isn't verified yet, so the API won't make a Person with it.
 - **A route answers `{"error":"Only leaders can do that."}` (403).** The route is for leaders and admins, and the signed-in Person is a teacher. The seed data has only teachers, so to try a leader route locally, change a seeded Person's `role` to `leader` in the table, and the start of its `gsi1sk` from `teacher#` to `leader#` (see [Copied fields](data-model.md#copied-fields)). `npm run seed` turns it back into a teacher.
-- **A route answers `{"error":"Something went wrong. Please try again."}` (500 or 503).** Look at the terminal where the API is running. It prints what failed, such as `Identifying the caller failed:`, `Listing assignments failed:`, `Updating an assignment failed:` or `Listing the schedule failed:`, and the reason. A 503 means DynamoDB couldn't be reached, usually because DynamoDB Local isn't running. A 500 is anything else, such as cognito-local not running, the table not existing, or `DYNAMODB_TABLE` not set.
+- **A route answers `{"error":"Something went wrong. Please try again."}` (500 or 503).** Look at the terminal where the API is running. It prints what failed, such as `Identifying the caller failed:`, `Listing assignments failed:`, `Updating an assignment failed:`, `Listing the schedule failed:` or `Creating a class failed:`, and the reason. A 503 means DynamoDB couldn't be reached, usually because DynamoDB Local isn't running. A 500 is anything else, such as cognito-local not running, the table not existing, or `DYNAMODB_TABLE` not set.

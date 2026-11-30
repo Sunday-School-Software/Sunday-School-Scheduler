@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { assignmentWindow, localDate, nextSundays } from "./dates.js";
+import { assignmentWindow, isSunday, localDate, nextSundays } from "./dates.js";
 
 describe("assignmentWindow", () => {
   it("runs from today through 28 days from today", () => {
@@ -55,5 +55,24 @@ describe("nextSundays", () => {
       "2027-01-03",
       "2027-01-10",
     ]);
+  });
+});
+
+describe("isSunday", () => {
+  it.each(["2027-01-10", "2026-12-27", "2028-02-27"])("accepts the Sunday %s", (date) => {
+    expect(isSunday(date)).toBe(true);
+  });
+
+  it.each([
+    ["a Saturday", "2027-01-09"],
+    ["a Monday", "2027-01-11"],
+    ["a day that doesn't exist, though the day it rolls over to is a Sunday", "2022-04-31"],
+    ["a month that doesn't exist", "2027-13-03"],
+    ["a date without leading zeros", "2027-1-10"],
+    ["a date with a time", "2027-01-10T00:00:00Z"],
+    ["another format", "01/10/2027"],
+    ["an empty string", ""],
+  ])("rejects %s", (_name, date) => {
+    expect(isSunday(date)).toBe(false);
   });
 });
