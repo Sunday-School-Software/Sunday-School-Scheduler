@@ -12,7 +12,14 @@ import {
 import { mockClient } from "aws-sdk-client-mock";
 import { DatabaseUnavailableError } from "../db/client.js";
 import { SEED_TEACHERS, seedItems } from "../db/seed.js";
-import { coverageOf, createClassService, isResponseStatus, type Status } from "./classes.js";
+import {
+  coverageOf,
+  createClassService,
+  DuplicateClassError,
+  isResponseStatus,
+  sameClassName,
+  type Status,
+} from "./classes.js";
 
 const mockDb = mockClient(DynamoDBClient);
 const client = new DynamoDBClient({ region: "local" });
@@ -512,5 +519,66 @@ describe("createClass", () => {
   it("throws without writing when DYNAMODB_TABLE isn't set", async () => {
     await expect(createClassService(client, {}).createClass(details)).rejects.toThrow("Set DYNAMODB_TABLE");
     expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+  });
+  it("looks for other classes on the same date in GSI2 before writing", async () => {
+    await classes.createClass(details);
+
+    const calls = mockDb.commandCalls(QueryCommand);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      IndexName: "GSI2",
+      KeyConditionExpression: "gsi2pk = :pk AND begins_with(gsi2sk, :date)",
+      ExpressionAttributeValues: { ":pk": { S: "SCHEDULE" }, ":date": { S: "2026-11-22#" } },
+    });
+  });
+
+  it("adds the class when the other classes that day have other names", async () => {
+    mockDb.on(QueryCommand).resolves({ Items: [classItem("c1", "Youth Sunday School", "2026-11-22")] });
+
+    await expect(classes.createClass(details)).resolves.toMatchObject(details);
+    expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(1);
+  });
+
+  it.each(["Gospel Doctrine", "gospel doctrine", "  Gospel   Doctrine "])(
+    "throws DuplicateClassError, without writing, when %j is already on that date",
+    async (existingName) => {
+      mockDb.on(QueryCommand).resolves({ Items: [classItem("c1", existingName, "2026-11-22")] });
+
+      const err = await classes.createClass(details).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(DuplicateClassError);
+      expect(err).toHaveProperty("message", `There's already a class called ${existingName} on that Sunday.`);
+      expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+    },
+  );
+
+  it("checks every page of the day's classes", async () => {
+    mockDb
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [classItem("c1", "Youth Sunday School", "2026-11-22")], LastEvaluatedKey: { pk: { S: "x" } } })
+      .resolvesOnce({ Items: [classItem("c2", "Gospel Doctrine", "2026-11-22")] });
+
+    await expect(classes.createClass(details)).rejects.toThrow(DuplicateClassError);
+    expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+  });
+
+  it("throws DatabaseUnavailableError, without writing, when the check fails", async () => {
+    mockDb.on(QueryCommand).rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    await expect(classes.createClass(details)).rejects.toThrow(DatabaseUnavailableError);
+    expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+  });
+});
+
+describe("sameClassName", () => {
+  it.each([
+    ["Gospel Doctrine", "Gospel Doctrine", true],
+    ["Gospel Doctrine", "GOSPEL doctrine", true],
+    ["Gospel Doctrine", " Gospel\tDoctrine  ", true],
+    ["Gospel Doctrine", "Gospel Doctrine 2", false],
+    ["Gospel Doctrine", "GospelDoctrine", false],
+  ])("compares %j and %j as %s", (a, b, same) => {
+    expect(sameClassName(a, b)).toBe(same);
   });
 });

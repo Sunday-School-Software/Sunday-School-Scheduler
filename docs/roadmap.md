@@ -19,7 +19,7 @@ Deployment moved from Milestone 1 to Milestone 2, but it's still part of the MVP
 
 ### 1. Safe concurrent edits for leaders (Planned)
 
-- **What a user loses:** if two leaders edit the same class or assignment at the same time, the later save can overwrite the earlier one without either of them knowing. A lost update could show a class as covered when it isn't.
+- **What a user loses:** if two leaders edit the same class or assignment at the same time, the later save can overwrite the earlier one without either of them knowing. A lost update could show a class as covered when it isn't. Two leaders adding the same class on the same Sunday at the same moment could also both get past the API's check for a duplicate name.
 - **Why it was cut:** time. The pilot has one leader editing, so it can wait. Cut from [#48](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/48); see the concurrent-edit risk in [design §7](design.md#7-risks-and-open-questions).
 - **What's already planned:** a teacher's own status change is planned to be a conditional write ([#38](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/38)). The open part is leader edits to classes and assignments.
 - **What it needs first:** the leader edit routes from [#48](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/48).

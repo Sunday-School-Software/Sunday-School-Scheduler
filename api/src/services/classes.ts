@@ -58,8 +58,24 @@ export interface ScheduledClass extends Class {
   teachers: ScheduledTeacher[];
 }
 
+// A class with the same name is already on that date (see sameClassName()).
+export class DuplicateClassError extends Error {
+  constructor(public readonly existing: Class) {
+    super(`There's already a class called ${existing.name} on that Sunday.`);
+    this.name = "DuplicateClassError";
+  }
+}
+
+// Whether two class names mean the same class: letter case and spaces don't
+// count, so "gospel  doctrine " is "Gospel Doctrine".
+export function sameClassName(a: string, b: string): boolean {
+  const key = (name: string) => name.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
+  return key(a) === key(b);
+}
+
 export interface ClassService {
   // Adds a class with a new ID and returns it. The caller checks the details.
+  // Throws DuplicateClassError if a class with the same name is on that date.
   createClass(details: Omit<Class, "classId">): Promise<Class>;
   // The person's assignments dated within `dates`, soonest first.
   listAssignments(personId: string, dates: DateWindow): Promise<Assignment[]>;
@@ -131,9 +147,39 @@ const byName = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" }
 
 // The Class Service from design §4. Routes call this instead of DynamoDB.
 export function createClassService(client: DynamoDBClient, env: Env = process.env): ClassService {
+  // Every class on one date, from GSI2. Its sort keys start with <date>#, and
+  // the date's assignments are there too, so this keeps only the classes.
+  async function classesOn(date: string): Promise<Class[]> {
+    const items: Record<string, AttributeValue>[] = [];
+    try {
+      const pages = paginateQuery(
+        { client },
+        {
+          TableName: tableNameFrom(env),
+          IndexName: "GSI2",
+          KeyConditionExpression: "gsi2pk = :pk AND begins_with(gsi2sk, :date)",
+          ExpressionAttributeValues: { ":pk": { S: "SCHEDULE" }, ":date": { S: `${date}#` } },
+        },
+      );
+      for await (const page of pages) {
+        items.push(...(page.Items ?? []));
+      }
+    } catch (err) {
+      throw databaseError(err, env);
+    }
+    return items.filter((item) => item.sk?.S === "CLASS").map(classFrom);
+  }
+
   return {
-    // Access pattern 11 in docs/data-model.md.
+    // Access pattern 11 in docs/data-model.md. Two leaders adding the same
+    // class at the same moment could both pass the check; the pilot has one
+    // leader, and safe concurrent edits are on the roadmap.
     async createClass({ name, date, numTeachers }) {
+      const existing = (await classesOn(date)).find((other) => sameClassName(other.name, name));
+      if (existing) {
+        throw new DuplicateClassError(existing);
+      }
+
       const classId = randomUUID();
       try {
         await client.send(

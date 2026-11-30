@@ -194,7 +194,7 @@ curl -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
 # {"class":{"classId":"3f0c...","name":"Gospel Doctrine","date":"2026-12-06","numTeachers":1}} (201)
 ```
 
-The date must be a Sunday, written `YYYY-MM-DD`, and `numTeachers` a whole number, 1 or more. Anything else, or a blank name, gets `400` with a message saying what to fix. The new class shows up in `GET /api/schedule` as `uncovered` until it has its teachers.
+The date must be a Sunday, written `YYYY-MM-DD`, and `numTeachers` a whole number, 1 or more. Anything else, or a blank name, gets `400` with a message saying what to fix. A class with the same name on that Sunday, ignoring letter case and spaces, gets `409` (`{"error":"There's already a class called Gospel Doctrine on that Sunday."}`), and nothing is saved. The new class shows up in `GET /api/schedule` as `uncovered` until it has its teachers.
 
 ## Tests
 
