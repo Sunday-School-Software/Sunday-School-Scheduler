@@ -113,10 +113,13 @@ describe("Schedule", () => {
       "CoveredTeacher B: Confirmed",
     ]);
 
-    // Each class's cell is colored by its coverage.
-    expect(within(youth!).getByText("Tentative").parentElement).toHaveClass("bg-amber-100");
-    expect(within(youth!).getByText("Covered").parentElement).toHaveClass("bg-green-100");
-    expect(within(gospelDoctrine!).getByText("Uncovered").parentElement).toHaveClass("bg-slate-800");
+    // Each class's cell is colored by its coverage. The coverage's name is
+    // there for screen readers only.
+    const coverage = (row: HTMLElement, label: string) => within(row).getByText(label);
+    expect(coverage(youth!, "Tentative")).toHaveClass("sr-only");
+    expect(coverage(youth!, "Tentative").parentElement).toHaveClass("bg-amber-100");
+    expect(coverage(youth!, "Covered").parentElement).toHaveClass("bg-green-100");
+    expect(coverage(gospelDoctrine!, "Uncovered").parentElement).toHaveClass("bg-red-100");
 
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

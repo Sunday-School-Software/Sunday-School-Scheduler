@@ -86,20 +86,22 @@ export default function Schedule(props: Props) {
   );
 }
 
-// Class names down the side and dates across the top. Each cell is colored by
-// the class's coverage, and names it too, so it doesn't rely on color alone.
-// The table scrolls sideways if it doesn't fit.
+// Class names down the side and dates across the top. Every date column is
+// the same width (table-fixed), every cell fills its row's height and has the
+// same minimum height, so the cells line up as a grid. Each cell is colored by
+// the class's coverage; the coverage's name is there only for screen readers.
+// The table scrolls sideways rather than squeezing the cells on a phone.
 function ScheduleGrid({ grid, labelledBy }: { grid: Grid; labelledBy: string }) {
   return (
     <div className="mt-6 overflow-x-auto">
-      <table aria-labelledby={labelledBy} className="w-full border-collapse text-sm">
+      <table aria-labelledby={labelledBy} className="w-full min-w-xl table-fixed border-collapse text-sm">
         <thead>
           <tr>
-            <th scope="col" className="p-2 text-left">
+            <th scope="col" className="w-32 p-2 text-left">
               <span className="sr-only">Class</span>
             </th>
             {grid.dates.map((date) => (
-              <th key={date} scope="col" className="min-w-32 p-2 text-left font-semibold whitespace-nowrap">
+              <th key={date} scope="col" className="p-2 text-left font-semibold whitespace-nowrap">
                 <time dateTime={date}>{formatShortDate(date)}</time>
               </th>
             ))}
@@ -112,7 +114,8 @@ function ScheduleGrid({ grid, labelledBy }: { grid: Grid; labelledBy: string }) 
                 {name}
               </th>
               {grid.dates.map((date) => (
-                <td key={date} className="p-1 align-top">
+                // h-px lets the cell's contents fill the row's height with h-full.
+                <td key={date} className="h-px p-1 align-top">
                   <Cell classes={grid.cells.get(name)?.get(date) ?? []} />
                 </td>
               ))}
@@ -128,21 +131,24 @@ function ScheduleGrid({ grid, labelledBy }: { grid: Grid; labelledBy: string }) 
 function Cell({ classes }: { classes: ScheduledClass[] }) {
   if (classes.length === 0) {
     return (
-      <p className="p-2 text-gray-500 dark:text-gray-400">
+      <p className="h-full min-h-20 p-2 text-gray-500 dark:text-gray-400">
         <span aria-hidden="true">–</span>
         <span className="sr-only">No class</span>
       </p>
     );
   }
   return (
-    <div className="space-y-1">
+    <div className="flex h-full flex-col gap-1">
       {classes.map((scheduled) => {
         const openSlots = Math.max(0, scheduled.numTeachers - scheduled.teachers.length);
         return (
-          <div key={scheduled.classId} className={`rounded-md p-2 ${coverageColors[scheduled.coverage]}`}>
-            <p className="font-semibold">{COVERAGE_LABELS[scheduled.coverage]}</p>
+          <div
+            key={scheduled.classId}
+            className={`min-h-20 flex-1 rounded-md p-2 ${coverageColors[scheduled.coverage]}`}
+          >
+            <p className="sr-only">{COVERAGE_LABELS[scheduled.coverage]}</p>
             {scheduled.teachers.length > 0 && (
-              <ul className="mt-1 space-y-0.5">
+              <ul className="space-y-0.5">
                 {scheduled.teachers.map((teacher) => (
                   <li key={teacher.personId} className="break-words">
                     {teacher.personName}: {STATUS_LABELS[teacher.status]}
@@ -151,7 +157,7 @@ function Cell({ classes }: { classes: ScheduledClass[] }) {
               </ul>
             )}
             {openSlots > 0 && (
-              <p className="mt-1">
+              <p className={scheduled.teachers.length > 0 ? "mt-1" : ""}>
                 Needs {openSlots} more {openSlots === 1 ? "teacher" : "teachers"}
               </p>
             )}
