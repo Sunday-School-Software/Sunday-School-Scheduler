@@ -1,5 +1,5 @@
 // Dates as YYYY-MM-DD strings, the format docs/data-model.md stores and sorts.
-// They use the machine's local date, the "server's date" that the dashboard's
+// The windows use the machine's local date, the "server's date" that the dashboard's
 // 28-day window is measured from (#37).
 
 // A range of days, first and last included.
@@ -36,4 +36,16 @@ export function localDate(day: Date): string {
   const month = String(day.getMonth() + 1).padStart(2, "0");
   const date = String(day.getDate()).padStart(2, "0");
   return `${day.getFullYear()}-${month}-${date}`;
+}
+
+// Whether `date` is a real day on the calendar, written YYYY-MM-DD, that falls
+// on a Sunday. It's read in UTC, where midnight on that day stays that day.
+export function isSunday(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return false;
+  }
+  const day = new Date(`${date}T00:00:00Z`);
+  // An impossible date such as 2027-02-30 either is invalid or rolls over into
+  // the next month, so it doesn't come back as the same string.
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date) && day.getUTCDay() === 0;
 }

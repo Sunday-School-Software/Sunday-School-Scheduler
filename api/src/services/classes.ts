@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import {
   ConditionalCheckFailedException,
   paginateQuery,
+  PutItemCommand,
   UpdateItemCommand,
   type AttributeValue,
   type DynamoDBClient,
@@ -40,19 +42,25 @@ export interface ScheduledTeacher {
 // Whether a class has its teachers (see coverageOf()).
 export type Coverage = "covered" | "tentative" | "uncovered";
 
-// One class on the leaders' schedule, with everyone assigned to it.
-export interface ScheduledClass {
+// One meeting of a class on one Sunday (design §5).
+export interface Class {
   classId: string;
   name: string;
   // YYYY-MM-DD
   date: string;
   numTeachers: number;
+}
+
+// One class on the leaders' schedule, with everyone assigned to it.
+export interface ScheduledClass extends Class {
   coverage: Coverage;
   // Sorted by name.
   teachers: ScheduledTeacher[];
 }
 
 export interface ClassService {
+  // Adds a class with a new ID and returns it. The caller checks the details.
+  createClass(details: Omit<Class, "classId">): Promise<Class>;
   // The person's assignments dated within `dates`, soonest first.
   listAssignments(personId: string, dates: DateWindow): Promise<Assignment[]>;
   // Every class dated within `dates` and who's assigned to it, sorted by date
@@ -91,7 +99,7 @@ export function coverageOf(numTeachers: number, statuses: readonly Status[]): Co
   return statuses.includes("pending") ? "tentative" : "covered";
 }
 
-function classFrom(item: Record<string, AttributeValue>): Omit<ScheduledClass, "coverage" | "teachers"> {
+function classFrom(item: Record<string, AttributeValue>): Class {
   const classId = item.class_id?.S;
   const name = item.name?.S;
   const date = item.date?.S;
@@ -124,6 +132,34 @@ const byName = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" }
 // The Class Service from design §4. Routes call this instead of DynamoDB.
 export function createClassService(client: DynamoDBClient, env: Env = process.env): ClassService {
   return {
+    // Access pattern 11 in docs/data-model.md.
+    async createClass({ name, date, numTeachers }) {
+      const classId = randomUUID();
+      try {
+        await client.send(
+          new PutItemCommand({
+            TableName: tableNameFrom(env),
+            Item: {
+              pk: { S: `CLASS#${classId}` },
+              sk: { S: "CLASS" },
+              gsi2pk: { S: "SCHEDULE" },
+              gsi2sk: { S: `${date}#${classId}` },
+              class_id: { S: classId },
+              name: { S: name },
+              date: { S: date },
+              num_teachers: { N: String(numTeachers) },
+            },
+            // A Put replaces any item with the same key, so this makes sure it
+            // never overwrites a class, even if the UUIDs ever collide.
+            ConditionExpression: "attribute_not_exists(pk)",
+          }),
+        );
+      } catch (err) {
+        throw databaseError(err, env);
+      }
+      return { classId, name, date, numTeachers };
+    },
+
     // Access pattern 2 in docs/data-model.md.
     async listAssignments(personId, dates) {
       const items: Record<string, AttributeValue>[] = [];

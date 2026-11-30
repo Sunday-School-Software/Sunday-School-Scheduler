@@ -1,6 +1,7 @@
 import express from "express";
 import { assignmentsRouter } from "./routes/assignments.js";
 import { authRouter } from "./routes/auth.js";
+import { classesRouter } from "./routes/classes.js";
 import { requireCaller } from "./routes/caller.js";
 import { bodyErrorHandler } from "./routes/errors.js";
 import { healthRouter } from "./routes/health.js";
@@ -34,6 +35,7 @@ export function createApp(services: Services, env: Record<string, string | undef
   app.use("/api/me", meRouter());
   app.use("/api/assignments", assignmentsRouter(services, env));
   app.use("/api/schedule", scheduleRouter(services.classes));
+  app.use("/api/classes", classesRouter(services.classes));
 
   app.use(bodyErrorHandler);
 

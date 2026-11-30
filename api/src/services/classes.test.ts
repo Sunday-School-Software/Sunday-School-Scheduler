@@ -3,6 +3,7 @@ import {
   ConditionalCheckFailedException,
   DynamoDBClient,
   InternalServerError,
+  PutItemCommand,
   QueryCommand,
   ResourceNotFoundException,
   UpdateItemCommand,
@@ -439,5 +440,77 @@ describe("update", () => {
       "Set DYNAMODB_TABLE",
     );
     expect(mockDb.commandCalls(UpdateItemCommand)).toHaveLength(0);
+  });
+});
+
+describe("createClass", () => {
+  const details = { name: "Gospel Doctrine", date: "2026-11-22", numTeachers: 2 };
+
+  beforeEach(() => {
+    mockDb.on(PutItemCommand).resolves({});
+  });
+
+  it("puts the class in the schedule under a new ID, on the condition that the ID is unused", async () => {
+    const created = await classes.createClass(details);
+
+    expect(created).toEqual({ classId: expect.stringMatching(/^[0-9a-f-]{36}$/), ...details });
+    const calls = mockDb.commandCalls(PutItemCommand);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      Item: {
+        pk: { S: `CLASS#${created.classId}` },
+        sk: { S: "CLASS" },
+        gsi2pk: { S: "SCHEDULE" },
+        gsi2sk: { S: `2026-11-22#${created.classId}` },
+        class_id: { S: created.classId },
+        name: { S: "Gospel Doctrine" },
+        date: { S: "2026-11-22" },
+        num_teachers: { N: "2" },
+      },
+      ConditionExpression: "attribute_not_exists(pk)",
+    });
+  });
+
+  it("gives each class its own ID", async () => {
+    const first = await classes.createClass(details);
+    const second = await classes.createClass(details);
+
+    expect(first.classId).not.toBe(second.classId);
+  });
+
+  it("writes an item that listSchedule() reads back as the same class", async () => {
+    const created = await classes.createClass(details);
+    const item = mockDb.commandCalls(PutItemCommand)[0]!.args[0].input.Item!;
+    mockDb.on(QueryCommand).resolves({ Items: [item] });
+
+    await expect(classes.listSchedule(window)).resolves.toEqual([
+      { ...created, coverage: "uncovered", teachers: [] },
+    ]);
+  });
+
+  it("throws DatabaseUnavailableError when DynamoDB fails", async () => {
+    mockDb
+      .on(PutItemCommand)
+      .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    const err = await classes.createClass(details).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DatabaseUnavailableError);
+    expect(err).toHaveProperty("message", "DynamoDB is down.");
+  });
+
+  it("throws a plain Error, without overwriting anything, when the ID is already taken", async () => {
+    mockDb
+      .on(PutItemCommand)
+      .rejects(new ConditionalCheckFailedException({ message: "The conditional request failed", $metadata: {} }));
+
+    const err = await classes.createClass(details).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(DatabaseUnavailableError);
+    expect(err).toHaveProperty("message", "The conditional request failed");
+  });
+
+  it("throws without writing when DYNAMODB_TABLE isn't set", async () => {
+    await expect(createClassService(client, {}).createClass(details)).rejects.toThrow("Set DYNAMODB_TABLE");
+    expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
   });
 });
