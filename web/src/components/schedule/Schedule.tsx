@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { formatDate } from "../../dates.ts";
-import type { ScheduledClass } from "../../model/Schedule.ts";
+import { formatShortDate } from "../../dates.ts";
+import { STATUS_LABELS } from "../../model/Assignment.ts";
+import { COVERAGE_LABELS, type ScheduledClass } from "../../model/Schedule.ts";
 import { SchedulePresenter, type ScheduleView } from "../../presenter/SchedulePresenter.ts";
-import { CoverageBadge, StatusBadge } from "../badge/Badge.tsx";
+import { coverageColors } from "../badge/colors.ts";
 import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
 import { useSession, useSessionActions } from "../session/SessionHooks.ts";
@@ -12,13 +13,28 @@ interface Props {
   presenter?: SchedulePresenter;
 }
 
-// The classes on each date, in the API's order, which is by date.
-function bySunday(schedule: ScheduledClass[]): [string, ScheduledClass[]][] {
-  const sundays = new Map<string, ScheduledClass[]>();
+const byName = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" }).compare;
+
+// The schedule as a grid: a column for each date and a row for each class
+// name, sorted as the API sorts them. A cell normally holds one class, but
+// nothing stops two classes with the same name on the same date, so it holds
+// a list.
+interface Grid {
+  dates: string[];
+  names: string[];
+  cells: Map<string, Map<string, ScheduledClass[]>>;
+}
+
+function gridOf(schedule: ScheduledClass[]): Grid {
+  const dates = new Set<string>();
+  const cells = new Map<string, Map<string, ScheduledClass[]>>();
   for (const scheduled of schedule) {
-    sundays.set(scheduled.date, [...(sundays.get(scheduled.date) ?? []), scheduled]);
+    dates.add(scheduled.date);
+    const row = cells.get(scheduled.name) ?? new Map<string, ScheduledClass[]>();
+    row.set(scheduled.date, [...(row.get(scheduled.date) ?? []), scheduled]);
+    cells.set(scheduled.name, row);
   }
-  return [...sundays];
+  return { dates: [...dates].sort(), names: [...cells.keys()].sort(byName), cells };
 }
 
 // The leaders' view of the next 4 Sundays (design §4): every class, whether
@@ -27,6 +43,7 @@ export default function Schedule(props: Props) {
   const [isLoading, setIsLoading] = useState(true);
   const [schedule, setSchedule] = useState<ScheduledClass[] | null>(null);
   const { errorMessage, displayErrorMessage } = useErrorMessage();
+  const headingId = useId();
 
   const navigate = useNavigate();
   const { token } = useSession();
@@ -52,7 +69,9 @@ export default function Schedule(props: Props) {
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="text-2xl font-bold">Schedule</h1>
+      <h1 id={headingId} className="text-2xl font-bold">
+        Schedule
+      </h1>
       <p className="mt-2">Every class on the next 4 Sundays, and whether it has its teachers.</p>
       {/* Always rendered, so screen readers announce the loading message. */}
       <div role="status">{isLoading && <p className="mt-6">Loading the schedule…</p>}</div>
@@ -60,59 +79,85 @@ export default function Schedule(props: Props) {
       {!isLoading && schedule?.length === 0 && (
         <p className="mt-6">There are no classes on the next 4 Sundays.</p>
       )}
-      {!isLoading &&
-        schedule &&
-        bySunday(schedule).map(([date, classes]) => (
-          <Sunday key={date} date={date} classes={classes} />
-        ))}
+      {!isLoading && schedule && schedule.length > 0 && (
+        <ScheduleGrid grid={gridOf(schedule)} labelledBy={headingId} />
+      )}
     </main>
   );
 }
 
-function Sunday({ date, classes }: { date: string; classes: ScheduledClass[] }) {
-  const id = useId();
+// Class names down the side and dates across the top. Each cell is colored by
+// the class's coverage, and names it too, so it doesn't rely on color alone.
+// The table scrolls sideways if it doesn't fit.
+function ScheduleGrid({ grid, labelledBy }: { grid: Grid; labelledBy: string }) {
   return (
-    <section aria-labelledby={id} className="mt-8">
-      <h2 id={id} className="text-xl font-semibold">
-        <time dateTime={date}>{formatDate(date)}</time>
-      </h2>
-      <ul aria-labelledby={id} className="mt-3 space-y-3">
-        {classes.map((scheduled) => (
-          <ClassCard key={scheduled.classId} scheduled={scheduled} />
-        ))}
-      </ul>
-    </section>
+    <div className="mt-6 overflow-x-auto">
+      <table aria-labelledby={labelledBy} className="w-full border-collapse text-sm">
+        <thead>
+          <tr>
+            <th scope="col" className="p-2 text-left">
+              <span className="sr-only">Class</span>
+            </th>
+            {grid.dates.map((date) => (
+              <th key={date} scope="col" className="min-w-32 p-2 text-left font-semibold whitespace-nowrap">
+                <time dateTime={date}>{formatShortDate(date)}</time>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {grid.names.map((name) => (
+            <tr key={name} className="border-t border-gray-300 dark:border-gray-700">
+              <th scope="row" className="p-2 text-left align-top font-semibold break-words">
+                {name}
+              </th>
+              {grid.dates.map((date) => (
+                <td key={date} className="p-1 align-top">
+                  <Cell classes={grid.cells.get(name)?.get(date) ?? []} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-// A class, its coverage, each teacher's answer, and how many more teachers it
-// needs. A class can have more teachers than numTeachers, which needs none.
-function ClassCard({ scheduled }: { scheduled: ScheduledClass }) {
-  const id = useId();
-  const openSlots = Math.max(0, scheduled.numTeachers - scheduled.teachers.length);
+// A class can have more teachers than numTeachers, which needs none.
+function Cell({ classes }: { classes: ScheduledClass[] }) {
+  if (classes.length === 0) {
+    return (
+      <p className="p-2 text-gray-500 dark:text-gray-400">
+        <span aria-hidden="true">–</span>
+        <span className="sr-only">No class</span>
+      </p>
+    );
+  }
   return (
-    <li className="rounded-lg border border-gray-300 p-4 dark:border-gray-700">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={id} className="font-semibold break-words">
-          {scheduled.name}
-        </h3>
-        <CoverageBadge coverage={scheduled.coverage} />
-      </div>
-      {scheduled.teachers.length > 0 && (
-        <ul aria-labelledby={id} className="mt-3 space-y-2">
-          {scheduled.teachers.map((teacher) => (
-            <li key={teacher.personId} className="flex flex-wrap items-center gap-2">
-              <span className="break-words">{teacher.personName}</span>
-              <StatusBadge status={teacher.status} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {openSlots > 0 && (
-        <p className="mt-3">
-          Needs {openSlots} more {openSlots === 1 ? "teacher" : "teachers"}
-        </p>
-      )}
-    </li>
+    <div className="space-y-1">
+      {classes.map((scheduled) => {
+        const openSlots = Math.max(0, scheduled.numTeachers - scheduled.teachers.length);
+        return (
+          <div key={scheduled.classId} className={`rounded-md p-2 ${coverageColors[scheduled.coverage]}`}>
+            <p className="font-semibold">{COVERAGE_LABELS[scheduled.coverage]}</p>
+            {scheduled.teachers.length > 0 && (
+              <ul className="mt-1 space-y-0.5">
+                {scheduled.teachers.map((teacher) => (
+                  <li key={teacher.personId} className="break-words">
+                    {teacher.personName}: {STATUS_LABELS[teacher.status]}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {openSlots > 0 && (
+              <p className="mt-1">
+                Needs {openSlots} more {openSlots === 1 ? "teacher" : "teachers"}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }

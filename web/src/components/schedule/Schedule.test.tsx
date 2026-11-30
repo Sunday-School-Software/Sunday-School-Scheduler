@@ -62,18 +62,12 @@ describe("Schedule", () => {
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
   });
 
-  it("groups the classes by Sunday, with each class's coverage and its teachers' answers", async () => {
+  it("shows classes by date in a grid, each cell colored by coverage with its teachers' answers", async () => {
+    // In the API's order: by date, then by name. Gospel Doctrine isn't on the
+    // first date, but its row still comes first.
     const schedule: ScheduledClass[] = [
       {
         classId: "c1",
-        name: "Gospel Doctrine",
-        date: "2026-12-06",
-        numTeachers: 1,
-        coverage: "covered",
-        teachers: [{ personId: "p1", personName: "Teacher A", status: "confirmed" }],
-      },
-      {
-        classId: "c2",
         name: "Youth Sunday School",
         date: "2026-12-06",
         numTeachers: 2,
@@ -84,33 +78,45 @@ describe("Schedule", () => {
         ],
       },
       {
-        classId: "c3",
+        classId: "c2",
         name: "Gospel Doctrine",
         date: "2026-12-13",
         numTeachers: 1,
         coverage: "uncovered",
         teachers: [{ personId: "p1", personName: "Teacher A", status: "substitute requested" }],
       },
+      {
+        classId: "c3",
+        name: "Youth Sunday School",
+        date: "2026-12-13",
+        numTeachers: 1,
+        coverage: "covered",
+        teachers: [{ personId: "p2", personName: "Teacher B", status: "confirmed" }],
+      },
     ];
     const fetchMock = mockFetch(200, { schedule });
 
     renderSchedule();
 
-    const first = await screen.findByRole("region", { name: "December 6, 2026" });
-    expect(within(first).getByText("December 6, 2026")).toHaveAttribute("dateTime", "2026-12-06");
-    // Each class is a card with its name as a heading.
-    const firstClasses = within(first)
-      .getAllByRole("heading", { level: 3 })
-      .map((heading) => heading.closest("li"));
-    expect(firstClasses).toHaveLength(2);
-    expect(firstClasses[0]).toHaveTextContent("Gospel DoctrineCoveredTeacher AConfirmed");
-    expect(firstClasses[1]).toHaveTextContent(
-      "Youth Sunday SchoolTentativeTeacher BConfirmedTeacher CPending",
-    );
-    expect(within(firstClasses[1]!).getByRole("list", { name: "Youth Sunday School" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Schedule" });
+    const headings = within(table).getAllByRole("columnheader");
+    expect(headings.map((heading) => heading.textContent)).toEqual(["Class", "Dec 6", "Dec 13"]);
+    expect(within(headings[1]!).getByText("Dec 6")).toHaveAttribute("dateTime", "2026-12-06");
 
-    const second = screen.getByRole("region", { name: "December 13, 2026" });
-    expect(second).toHaveTextContent("Gospel DoctrineUncoveredTeacher ASubstitute requested");
+    const [, gospelDoctrine, youth] = within(table).getAllByRole("row");
+    expect(within(gospelDoctrine!).getByRole("rowheader")).toHaveTextContent("Gospel Doctrine");
+    expect(within(youth!).getByRole("rowheader")).toHaveTextContent("Youth Sunday School");
+    const cellText = (row: HTMLElement) => within(row).getAllByRole("cell").map((cell) => cell.textContent);
+    expect(cellText(gospelDoctrine!)).toEqual(["–No class", "UncoveredTeacher A: Substitute requested"]);
+    expect(cellText(youth!)).toEqual([
+      "TentativeTeacher B: ConfirmedTeacher C: Pending",
+      "CoveredTeacher B: Confirmed",
+    ]);
+
+    // Each class's cell is colored by its coverage.
+    expect(within(youth!).getByText("Tentative").parentElement).toHaveClass("bg-amber-100");
+    expect(within(youth!).getByText("Covered").parentElement).toHaveClass("bg-green-100");
+    expect(within(gospelDoctrine!).getByText("Uncovered").parentElement).toHaveClass("bg-slate-800");
 
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -121,6 +127,21 @@ describe("Schedule", () => {
         headers: expect.objectContaining({ Authorization: "Bearer token-123" }),
       }),
     );
+  });
+
+  it("shows both classes when two with the same name share a date", async () => {
+    mockFetch(200, {
+      schedule: [
+        { ...classWith("c1", 1, []), name: "Gospel Doctrine" },
+        { ...classWith("c2", 1, []), name: "Gospel Doctrine" },
+      ],
+    });
+
+    renderSchedule();
+
+    const table = await screen.findByRole("table", { name: "Schedule" });
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getAllByText("Needs 1 more teacher")).toHaveLength(2);
   });
 
   it.each([
@@ -146,7 +167,7 @@ describe("Schedule", () => {
 
     renderSchedule();
 
-    expect(await screen.findByText("Teacher 3")).toBeInTheDocument();
+    expect(await screen.findByText("Teacher 3: Confirmed")).toBeInTheDocument();
     expect(screen.queryByText(/^Needs/)).not.toBeInTheDocument();
   });
 
@@ -156,7 +177,7 @@ describe("Schedule", () => {
     renderSchedule();
 
     expect(await screen.findByText(EMPTY_MESSAGE)).toBeInTheDocument();
-    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -167,7 +188,7 @@ describe("Schedule", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(GENERIC_ERROR_MESSAGE);
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
-    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 });

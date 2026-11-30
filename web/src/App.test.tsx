@@ -156,8 +156,8 @@ describe("App", () => {
     const user = renderApp("/");
 
     expect(await screen.findByRole("heading", { name: "Schedule" })).toBeInTheDocument();
-    expect(await screen.findByRole("region", { name: "December 6, 2026" })).toHaveTextContent(
-      "Gospel DoctrineTentativeTeacher APending",
+    expect(await screen.findByRole("row", { name: /Gospel Doctrine/ })).toHaveTextContent(
+      "Gospel DoctrineTentativeTeacher A: Pending",
     );
     expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute("aria-current", "page");
 
