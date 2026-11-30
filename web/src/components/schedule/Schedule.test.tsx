@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { GENERIC_ERROR_MESSAGE } from "../../model/errors.ts";
 import type { ScheduledClass } from "../../model/Schedule.ts";
@@ -20,6 +21,27 @@ function mockFetch(status: number, body: unknown) {
   globalThis.fetch = fetchMock;
   return fetchMock;
 }
+
+// GET /api/schedule answers `before` until POST /api/classes has answered,
+// then `after`. StrictMode loads the schedule twice, so the order of calls
+// alone can't say which answer is due.
+function mockClassApi(before: unknown[], post: [status: number, body: unknown], after: unknown[] = before) {
+  let posted = false;
+  const respond = (status: number, body: unknown) =>
+    ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) }) as Response;
+  const fetchMock = jest.fn<typeof fetch>((input, init) => {
+    if (input === "/api/classes" && init?.method === "POST") {
+      posted = true;
+      return Promise.resolve(respond(...post));
+    }
+    return Promise.resolve(respond(200, { schedule: posted ? after : before }));
+  });
+  globalThis.fetch = fetchMock;
+  return fetchMock;
+}
+
+// The loading message's status comes before the add-class form's.
+const loadingStatus = () => screen.getAllByRole("status")[0]!;
 
 // A class on Dec 6 with the given slots and teachers. The view shows the
 // coverage the API sends, so it doesn't matter here.
@@ -58,7 +80,7 @@ describe("Schedule", () => {
 
     renderSchedule();
 
-    expect(screen.getByRole("status")).toHaveTextContent("Loading the schedule…");
+    expect(loadingStatus()).toHaveTextContent("Loading the schedule…");
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
   });
 
@@ -121,7 +143,7 @@ describe("Schedule", () => {
     expect(coverage(youth!, "Covered").parentElement).toHaveClass("bg-green-100");
     expect(coverage(gospelDoctrine!, "Uncovered").parentElement).toHaveClass("bg-red-100");
 
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(loadingStatus()).toBeEmptyDOMElement();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/schedule",
@@ -192,6 +214,86 @@ describe("Schedule", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(GENERIC_ERROR_MESSAGE);
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(loadingStatus()).toBeEmptyDOMElement();
+  });
+
+  describe("adding a class", () => {
+    const added = { classId: "c9", name: "Gospel Doctrine", date: "2026-12-06", numTeachers: 2 };
+
+    async function fillInForm(name: string, date: string, numTeachers: string) {
+      const user = userEvent.setup();
+      const form = within(await screen.findByRole("region", { name: "Add a class" }));
+      await user.type(form.getByLabelText("Name"), name);
+      // user-event can't type into a date input in jsdom.
+      fireEvent.change(form.getByLabelText("Sunday"), { target: { value: date } });
+      await user.clear(form.getByLabelText("Number of teachers"));
+      await user.type(form.getByLabelText("Number of teachers"), numTeachers);
+      await user.click(form.getByRole("button", { name: "Add class" }));
+      return form;
+    }
+
+    it("creates the class, and it appears on the schedule without a reload", async () => {
+      const fetchMock = mockClassApi([], [201, { class: added }], [{ ...added, coverage: "uncovered", teachers: [] }]);
+      renderSchedule();
+      expect(await screen.findByText(EMPTY_MESSAGE)).toBeInTheDocument();
+
+      const form = await fillInForm("Gospel Doctrine", "2026-12-06", "2");
+
+      const table = await screen.findByRole("table", { name: "Schedule" });
+      expect(within(table).getByRole("rowheader")).toHaveTextContent("Gospel Doctrine");
+      expect(within(table).getByText("Needs 2 more teachers")).toBeInTheDocument();
+      expect(form.getByRole("status")).toHaveTextContent("Added Gospel Doctrine on December 6, 2026.");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      // Ready for the next class that Sunday.
+      expect(form.getByLabelText("Name")).toHaveValue("");
+      expect(form.getByLabelText("Sunday")).toHaveValue("2026-12-06");
+      expect(form.getByLabelText("Number of teachers")).toHaveValue(2);
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ name: "Gospel Doctrine", date: "2026-12-06", numTeachers: 2 }),
+      });
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/schedule", expect.objectContaining({ method: "GET" }));
+    });
+
+    it("ignores another click while the class saves, then lets the leader add the next", async () => {
+      let answerPost: (response: Response) => void = () => {};
+      const fetchMock = jest.fn<typeof fetch>((input) =>
+        input === "/api/classes"
+          ? new Promise<Response>((resolve) => (answerPost = resolve))
+          : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ schedule: [] }) } as Response),
+      );
+      globalThis.fetch = fetchMock;
+      renderSchedule();
+
+      const form = await fillInForm("Gospel Doctrine", "2026-12-06", "2");
+
+      const button = form.getByRole("button", { name: "Adding the class…" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      await userEvent.setup().click(button);
+      const posts = () => fetchMock.mock.calls.filter(([input]) => input === "/api/classes");
+      expect(posts()).toHaveLength(1);
+
+      answerPost({ ok: true, status: 201, json: () => Promise.resolve({ class: added }) } as Response);
+
+      expect(await form.findByRole("button", { name: "Add class" })).toHaveAttribute("aria-disabled", "false");
+    });
+
+    it("shows the API's message next to the form, keeps what was typed and doesn't reload", async () => {
+      const message = "The date must be a Sunday, written YYYY-MM-DD.";
+      const fetchMock = mockClassApi([], [400, { error: message }]);
+      renderSchedule();
+
+      const form = await fillInForm("Gospel Doctrine", "2026-12-07", "1");
+
+      const alert = await form.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(form.getByLabelText("Sunday")).toHaveAttribute("aria-describedby", alert.id);
+      expect(form.getByLabelText("Name")).toHaveValue("Gospel Doctrine");
+      expect(form.getByRole("status")).toBeEmptyDOMElement();
+      expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/classes", expect.objectContaining({ method: "POST" }));
+    });
   });
 });

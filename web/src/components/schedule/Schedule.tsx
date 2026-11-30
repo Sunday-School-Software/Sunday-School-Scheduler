@@ -8,6 +8,7 @@ import { coverageColors } from "../badge/colors.ts";
 import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
 import { useSession, useSessionActions } from "../session/SessionHooks.ts";
+import AddClassForm from "./AddClassForm.tsx";
 
 interface Props {
   presenter?: SchedulePresenter;
@@ -42,7 +43,7 @@ function gridOf(schedule: ScheduledClass[]): Grid {
 export default function Schedule(props: Props) {
   const [isLoading, setIsLoading] = useState(true);
   const [schedule, setSchedule] = useState<ScheduledClass[] | null>(null);
-  const { errorMessage, displayErrorMessage } = useErrorMessage();
+  const { errorMessage, displayErrorMessage, clearErrorMessage } = useErrorMessage();
   const headingId = useId();
 
   const navigate = useNavigate();
@@ -67,6 +68,14 @@ export default function Schedule(props: Props) {
     void presenterRef.current!.loadSchedule(token!);
   }, [token]);
 
+  // Reloads rather than adding the class to the grid itself, so the grid
+  // stays the API's: a class past the next 4 Sundays doesn't appear, and the
+  // class's coverage comes from the API.
+  const reloadSchedule = () => {
+    clearErrorMessage();
+    void presenterRef.current!.reloadSchedule(token!);
+  };
+
   return (
     <main className="mx-auto max-w-2xl px-4 py-8">
       <h1 id={headingId} className="text-2xl font-bold">
@@ -82,6 +91,7 @@ export default function Schedule(props: Props) {
       {!isLoading && schedule && schedule.length > 0 && (
         <ScheduleGrid grid={gridOf(schedule)} labelledBy={headingId} />
       )}
+      <AddClassForm onAdded={reloadSchedule} />
     </main>
   );
 }
