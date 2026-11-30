@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
+import { formatLongDate } from "../../dates.ts";
 import type { Class } from "../../model/Schedule.ts";
 import { AddClassPresenter, type AddClassView } from "../../presenter/AddClassPresenter.ts";
 import ErrorMessage from "../error/ErrorMessage.tsx";
@@ -8,17 +9,23 @@ import { inputClass, primaryButtonClass } from "../form/formStyles.ts";
 import { useSession, useSessionActions } from "../session/SessionHooks.ts";
 
 interface Props {
+  // The Sundays a class can go on, as YYYY-MM-DD, soonest first.
+  sundays: string[];
+  // Names to suggest, such as the classes already on the schedule.
+  classNames: string[];
   // Called after the API saves a class, so the schedule can show it.
   onAdded: (added: Class) => void;
   presenter?: AddClassPresenter;
 }
 
-// Adds one class on one Sunday. The API checks the details, and its message
-// shows under the fields. After a class is added the name clears, and the
-// date and number of teachers stay, ready for the next class that Sunday.
+// Adds one class on one Sunday. The name suggests the schedule's classes but
+// takes any new name, and the Sunday is picked from a list, so it's always a
+// Sunday. The API checks the details, such as a class already on that Sunday,
+// and its message shows under the fields. After a class is added the name
+// clears, and the Sunday and number of teachers stay, ready for the next class.
 export default function AddClassForm(props: Props) {
   const [name, setName] = useState("");
-  const [date, setDate] = useState("");
+  const [date, setDate] = useState(props.sundays[0] ?? "");
   const [numTeachers, setNumTeachers] = useState("1");
   const [isSaving, setIsSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -74,26 +81,38 @@ export default function AddClassForm(props: Props) {
             name="name"
             type="text"
             required
+            autoComplete="off"
+            list={`${id}-names`}
             value={name}
             onChange={(event) => setName(event.target.value)}
             aria-describedby={describedBy}
             className={inputClass}
           />
+          <datalist id={`${id}-names`}>
+            {props.classNames.map((className) => (
+              <option key={className} value={className} />
+            ))}
+          </datalist>
         </div>
         <div>
           <label htmlFor={`${id}-date`} className="block font-medium">
             Sunday
           </label>
-          <input
+          <select
             id={`${id}-date`}
             name="date"
-            type="date"
             required
             value={date}
             onChange={(event) => setDate(event.target.value)}
             aria-describedby={describedBy}
             className={inputClass}
-          />
+          >
+            {props.sundays.map((sunday) => (
+              <option key={sunday} value={sunday}>
+                {formatLongDate(sunday)}
+              </option>
+            ))}
+          </select>
         </div>
         <div>
           <label htmlFor={`${id}-teachers`} className="block font-medium">

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
+import { formatDate, formatLongDate, nextSundays } from "../../dates.ts";
 import { GENERIC_ERROR_MESSAGE } from "../../model/errors.ts";
 import type { ScheduledClass } from "../../model/Schedule.ts";
 import { TOKEN_KEY } from "../session/SessionContexts.ts";
@@ -218,14 +219,16 @@ describe("Schedule", () => {
   });
 
   describe("adding a class", () => {
-    const added = { classId: "c9", name: "Gospel Doctrine", date: "2026-12-06", numTeachers: 2 };
+    // The form offers the Sundays from today, so the tests pick from those.
+    const sundays = nextSundays(new Date(), 4);
+    const second = sundays[1]!;
+    const added = { classId: "c9", name: "Gospel Doctrine", date: second, numTeachers: 2 };
 
     async function fillInForm(name: string, date: string, numTeachers: string) {
       const user = userEvent.setup();
       const form = within(await screen.findByRole("region", { name: "Add a class" }));
       await user.type(form.getByLabelText("Name"), name);
-      // user-event can't type into a date input in jsdom.
-      fireEvent.change(form.getByLabelText("Sunday"), { target: { value: date } });
+      await user.selectOptions(form.getByLabelText("Sunday"), formatLongDate(date));
       await user.clear(form.getByLabelText("Number of teachers"));
       await user.type(form.getByLabelText("Number of teachers"), numTeachers);
       await user.click(form.getByRole("button", { name: "Add class" }));
@@ -237,22 +240,22 @@ describe("Schedule", () => {
       renderSchedule();
       expect(await screen.findByText(EMPTY_MESSAGE)).toBeInTheDocument();
 
-      const form = await fillInForm("Gospel Doctrine", "2026-12-06", "2");
+      const form = await fillInForm("Gospel Doctrine", second, "2");
 
       const table = await screen.findByRole("table", { name: "Schedule" });
       expect(within(table).getByRole("rowheader")).toHaveTextContent("Gospel Doctrine");
       expect(within(table).getByText("Needs 2 more teachers")).toBeInTheDocument();
-      expect(form.getByRole("status")).toHaveTextContent("Added Gospel Doctrine on December 6, 2026.");
+      expect(form.getByRole("status")).toHaveTextContent(`Added Gospel Doctrine on ${formatDate(second)}.`);
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       // Ready for the next class that Sunday.
       expect(form.getByLabelText("Name")).toHaveValue("");
-      expect(form.getByLabelText("Sunday")).toHaveValue("2026-12-06");
+      expect(form.getByLabelText("Sunday")).toHaveValue(second);
       expect(form.getByLabelText("Number of teachers")).toHaveValue(2);
 
       expect(fetchMock).toHaveBeenCalledWith("/api/classes", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
-        body: JSON.stringify({ name: "Gospel Doctrine", date: "2026-12-06", numTeachers: 2 }),
+        body: JSON.stringify({ name: "Gospel Doctrine", date: second, numTeachers: 2 }),
       });
       expect(fetchMock).toHaveBeenLastCalledWith("/api/schedule", expect.objectContaining({ method: "GET" }));
     });
@@ -267,7 +270,7 @@ describe("Schedule", () => {
       globalThis.fetch = fetchMock;
       renderSchedule();
 
-      const form = await fillInForm("Gospel Doctrine", "2026-12-06", "2");
+      const form = await fillInForm("Gospel Doctrine", second, "2");
 
       const button = form.getByRole("button", { name: "Adding the class…" });
       expect(button).toHaveAttribute("aria-disabled", "true");
@@ -281,19 +284,56 @@ describe("Schedule", () => {
     });
 
     it("shows the API's message next to the form, keeps what was typed and doesn't reload", async () => {
-      const message = "The date must be a Sunday, written YYYY-MM-DD.";
-      const fetchMock = mockClassApi([], [400, { error: message }]);
+      const message = "There's already a class called Gospel Doctrine on that Sunday.";
+      const fetchMock = mockClassApi([], [409, { error: message }]);
       renderSchedule();
 
-      const form = await fillInForm("Gospel Doctrine", "2026-12-07", "1");
+      const form = await fillInForm("Gospel Doctrine", second, "1");
 
       const alert = await form.findByRole("alert");
       expect(alert).toHaveTextContent(message);
-      expect(form.getByLabelText("Sunday")).toHaveAttribute("aria-describedby", alert.id);
+      expect(form.getByLabelText("Name")).toHaveAttribute("aria-describedby", alert.id);
       expect(form.getByLabelText("Name")).toHaveValue("Gospel Doctrine");
       expect(form.getByRole("status")).toBeEmptyDOMElement();
       expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument();
       expect(fetchMock).toHaveBeenLastCalledWith("/api/classes", expect.objectContaining({ method: "POST" }));
+    });
+
+    it("offers only the next 4 Sundays, written out, starting with the first", async () => {
+      mockClassApi([], [500, {}]);
+      renderSchedule();
+
+      const form = within(await screen.findByRole("region", { name: "Add a class" }));
+      const sunday = form.getByLabelText("Sunday");
+      expect(within(sunday).getAllByRole("option").map((option) => option.textContent)).toEqual(
+        sundays.map(formatLongDate),
+      );
+      expect(within(sunday).getAllByRole("option")[0]).toHaveTextContent(/^Sunday, /);
+      expect(sunday).toHaveValue(sundays[0]);
+    });
+
+    it("suggests each class name on the schedule once, in order, and still takes a new one", async () => {
+      mockClassApi(
+        [
+          { ...classWith("c1", 1, []), name: "Youth Sunday School" },
+          { ...classWith("c2", 1, []), name: "Gospel Doctrine" },
+          { ...classWith("c3", 1, []), name: "Youth Sunday School", date: "2026-12-13" },
+        ],
+        [500, {}],
+      );
+      renderSchedule();
+      await screen.findByRole("table", { name: "Schedule" });
+
+      const form = within(screen.getByRole("region", { name: "Add a class" }));
+      const name = form.getByLabelText("Name");
+      const suggestions = document.getElementById(name.getAttribute("list")!)!;
+      expect([...suggestions.querySelectorAll("option")].map((option) => option.value)).toEqual([
+        "Gospel Doctrine",
+        "Youth Sunday School",
+      ]);
+
+      await userEvent.setup().type(name, "Primary");
+      expect(name).toHaveValue("Primary");
     });
   });
 });

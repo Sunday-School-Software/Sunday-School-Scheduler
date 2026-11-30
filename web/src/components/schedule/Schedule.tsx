@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { formatShortDate } from "../../dates.ts";
+import { formatShortDate, nextSundays } from "../../dates.ts";
 import { STATUS_LABELS } from "../../model/Assignment.ts";
 import { COVERAGE_LABELS, type ScheduledClass } from "../../model/Schedule.ts";
 import { SchedulePresenter, type ScheduleView } from "../../presenter/SchedulePresenter.ts";
@@ -17,9 +17,9 @@ interface Props {
 const byName = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" }).compare;
 
 // The schedule as a grid: a column for each date and a row for each class
-// name, sorted as the API sorts them. A cell normally holds one class, but
-// nothing stops two classes with the same name on the same date, so it holds
-// a list.
+// name, sorted as the API sorts them. A cell normally holds one class. The API
+// refuses a second class with the same name on a date, but two leaders adding
+// one at the same moment could both get through, so a cell holds a list.
 interface Grid {
   dates: string[];
   names: string[];
@@ -45,6 +45,8 @@ export default function Schedule(props: Props) {
   const [schedule, setSchedule] = useState<ScheduledClass[] | null>(null);
   const { errorMessage, displayErrorMessage, clearErrorMessage } = useErrorMessage();
   const headingId = useId();
+  // The same Sundays the schedule covers. Picked once, when the page opens.
+  const [sundays] = useState(() => nextSundays(new Date(), 4));
 
   const navigate = useNavigate();
   const { token } = useSession();
@@ -91,7 +93,11 @@ export default function Schedule(props: Props) {
       {!isLoading && schedule && schedule.length > 0 && (
         <ScheduleGrid grid={gridOf(schedule)} labelledBy={headingId} />
       )}
-      <AddClassForm onAdded={reloadSchedule} />
+      <AddClassForm
+        sundays={sundays}
+        classNames={[...new Set(schedule?.map((scheduled) => scheduled.name))].sort(byName)}
+        onAdded={reloadSchedule}
+      />
     </main>
   );
 }
