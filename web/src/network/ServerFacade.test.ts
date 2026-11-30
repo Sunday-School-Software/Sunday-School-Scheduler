@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import type { Assignment } from "../model/Assignment.ts";
 import { ApiError, GENERIC_ERROR_MESSAGE, UnauthorizedError } from "../model/errors.ts";
+import type { ScheduledClass } from "../model/Schedule.ts";
 import { ServerFacade } from "./ServerFacade.ts";
 
 const originalFetch = globalThis.fetch;
@@ -182,6 +183,126 @@ describe("ServerFacade", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect(error).not.toBeInstanceOf(UnauthorizedError);
       expect(error).toHaveProperty("message", GENERIC_ERROR_MESSAGE);
+    });
+  });
+
+  describe("getCaller", () => {
+    it("gets the caller's name and role with the token", async () => {
+      const fetchMock = mockFetch(200, { name: "Sister Lee", role: "leader" });
+
+      await expect(facade.getCaller("token-123")).resolves.toEqual({ name: "Sister Lee", role: "leader" });
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/me", {
+        method: "GET",
+        headers: { Authorization: "Bearer token-123" },
+      });
+    });
+
+    it("keeps only the name and role", async () => {
+      mockFetch(200, { name: "Sister Lee", role: "admin", email: "lee@example.com" });
+
+      await expect(facade.getCaller("token-123")).resolves.toEqual({ name: "Sister Lee", role: "admin" });
+    });
+
+    it.each([
+      ["has no body", undefined],
+      ["has a role the UI doesn't know", { name: "Sister Lee", role: "bishop" }],
+      ["has no name", { role: "teacher" }],
+    ])("throws the generic message when the response %s", async (_, body) => {
+      mockFetch(200, body);
+
+      await expect(facade.getCaller("token-123")).rejects.toThrow(new ApiError(GENERIC_ERROR_MESSAGE));
+    });
+
+    it("throws UnauthorizedError when the API rejects the token", async () => {
+      mockFetch(401, { error: "You're not signed in." });
+
+      await expect(facade.getCaller("token-123")).rejects.toThrow(UnauthorizedError);
+    });
+  });
+
+  describe("listSchedule", () => {
+    const schedule: ScheduledClass[] = [
+      {
+        classId: "c1",
+        name: "Gospel Doctrine",
+        date: "2026-12-06",
+        numTeachers: 1,
+        coverage: "covered",
+        teachers: [{ personId: "p1", personName: "Teacher A", status: "confirmed" }],
+      },
+      {
+        classId: "c2",
+        name: "Youth Sunday School",
+        date: "2026-12-06",
+        numTeachers: 2,
+        coverage: "uncovered",
+        teachers: [],
+      },
+    ];
+    const teacher = schedule[0]!.teachers[0]!;
+
+    it("gets the schedule with the token as a Bearer token and no body", async () => {
+      const fetchMock = mockFetch(200, { schedule });
+
+      await expect(facade.listSchedule("token-123")).resolves.toEqual(schedule);
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/schedule", {
+        method: "GET",
+        headers: { Authorization: "Bearer token-123" },
+      });
+    });
+
+    it("returns an empty list", async () => {
+      mockFetch(200, { schedule: [] });
+
+      await expect(facade.listSchedule("token-123")).resolves.toEqual([]);
+    });
+
+    it.each([
+      ["has no schedule field", {}],
+      ["has a schedule that isn't a list", { schedule: "none" }],
+      ["has a coverage the UI doesn't know", { schedule: [{ ...schedule[0], coverage: "maybe" }] }],
+      ["has a class without a name", { schedule: [{ ...schedule[0], name: "" }] }],
+      ["has a day the month doesn't have", { schedule: [{ ...schedule[0], date: "2026-02-30" }] }],
+      ["has a class with no teacher slots", { schedule: [{ ...schedule[0], numTeachers: 0 }] }],
+      ["has a teacher count that isn't a whole number", { schedule: [{ ...schedule[0], numTeachers: 1.5 }] }],
+      ["has teachers that aren't a list", { schedule: [{ ...schedule[0], teachers: null }] }],
+      [
+        "has a teacher with a status the UI doesn't know",
+        { schedule: [{ ...schedule[0], teachers: [{ ...teacher, status: "maybe" }] }] },
+      ],
+      [
+        "has a teacher without a name",
+        { schedule: [{ ...schedule[0], teachers: [{ ...teacher, personName: "" }] }] },
+      ],
+      ["has one bad class among good ones", { schedule: [...schedule, null] }],
+    ])("throws the generic message when the response %s", async (_, body) => {
+      mockFetch(200, body);
+
+      await expect(facade.listSchedule("token-123")).rejects.toThrow(new ApiError(GENERIC_ERROR_MESSAGE));
+    });
+
+    it("throws UnauthorizedError when the API rejects the token", async () => {
+      mockFetch(401, { error: "You're not signed in." });
+
+      await expect(facade.listSchedule("token-123")).rejects.toThrow(UnauthorizedError);
+    });
+
+    it("throws the API's message when the caller isn't a leader", async () => {
+      mockFetch(403, { error: "Only leaders can do that." });
+
+      const error = await facade.listSchedule("token-123").catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).not.toBeInstanceOf(UnauthorizedError);
+      expect(error).toHaveProperty("message", "Only leaders can do that.");
+    });
+
+    it("throws the generic message, not the API's, when the database is down", async () => {
+      mockFetch(503, { error: "DynamoDB couldn't be reached." });
+
+      await expect(facade.listSchedule("token-123")).rejects.toThrow(new ApiError(GENERIC_ERROR_MESSAGE));
     });
   });
 

@@ -1,6 +1,5 @@
 import { formatDate } from "../dates.ts";
 import { STATUS_LABELS, type Assignment, type ResponseStatus } from "../model/Assignment.ts";
-import { AuthService } from "../model/service/AuthService.ts";
 import { ClassService } from "../model/service/ClassService.ts";
 import { SignedInPresenter, type SignedInView } from "./Presenter.ts";
 
@@ -19,15 +18,10 @@ export const NOT_NOTIFIED_MESSAGE =
   "Your answer is saved, but we couldn't email the Sunday School presidency. Please let them know yourself.";
 
 export class DashboardPresenter extends SignedInPresenter<DashboardView> {
-  private _authService = new AuthService();
   private _classService = new ClassService();
 
   public constructor(view: DashboardView) {
     super(view);
-  }
-
-  public get authService() {
-    return this._authService;
   }
 
   public get classService() {
@@ -67,17 +61,5 @@ export class DashboardPresenter extends SignedInPresenter<DashboardView> {
       },
       () => this.view.setIsSaving(classId, false),
     );
-  }
-
-  // Signs the user out on this device even if the API call fails, so the
-  // Sign out button always works. cognito-local, for one, can't sign anyone out.
-  public async logOut(token: string) {
-    try {
-      await this.authService.logout(token);
-    } catch {
-      // Nothing the user can do about it, and they asked to leave.
-    }
-    this.view.clearSession();
-    this.view.navigateToLogin();
   }
 }

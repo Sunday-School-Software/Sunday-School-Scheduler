@@ -5,7 +5,14 @@ import {
   type SavedResponse,
   type Status,
 } from "../model/Assignment.ts";
+import { ROLES, type Caller, type Role } from "../model/Caller.ts";
 import { ApiError, UnauthorizedError } from "../model/errors.ts";
+import {
+  COVERAGES,
+  type Coverage,
+  type ScheduledClass,
+  type ScheduledTeacher,
+} from "../model/Schedule.ts";
 
 // The `error` field the API puts in every failed response, if there is one.
 function errorMessageFrom(body: unknown): string | undefined {
@@ -55,8 +62,53 @@ function isAssignment(value: unknown): value is Assignment {
   );
 }
 
+function isCaller(value: unknown): value is Caller {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const item = value as Record<string, unknown>;
+  return isNonEmptyString(item.name) && ROLES.includes(item.role as Role);
+}
+
+function isScheduledTeacher(value: unknown): value is ScheduledTeacher {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const item = value as Record<string, unknown>;
+  return (
+    isNonEmptyString(item.personId) &&
+    isNonEmptyString(item.personName) &&
+    STATUSES.includes(item.status as Status)
+  );
+}
+
+function isScheduledClass(value: unknown): value is ScheduledClass {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const item = value as Record<string, unknown>;
+  return (
+    isNonEmptyString(item.classId) &&
+    isNonEmptyString(item.name) &&
+    isCalendarDate(item.date) &&
+    Number.isInteger(item.numTeachers) &&
+    (item.numTeachers as number) >= 1 &&
+    COVERAGES.includes(item.coverage as Coverage) &&
+    Array.isArray(item.teachers) &&
+    item.teachers.every(isScheduledTeacher)
+  );
+}
+
 // The only place the UI calls the API.
 export class ServerFacade {
+  public async getCaller(token: string): Promise<Caller> {
+    const body = await this.request("GET", "/api/me", { token });
+    if (!isCaller(body)) {
+      throw new ApiError();
+    }
+    return { name: body.name, role: body.role };
+  }
+
   public async register(name: string, email: string, password: string): Promise<void> {
     await this.request("POST", "/api/register", { body: { name, email, password } });
   }
@@ -91,6 +143,17 @@ export class ServerFacade {
       throw new ApiError();
     }
     return assignments;
+  }
+
+  // Throws ApiError if any class is malformed, as listAssignments() does, so a
+  // leader never misses a class without being told something's wrong.
+  public async listSchedule(token: string): Promise<ScheduledClass[]> {
+    const body = await this.request("GET", "/api/schedule", { token });
+    const schedule = (body as { schedule?: unknown } | undefined)?.schedule;
+    if (!Array.isArray(schedule) || !schedule.every(isScheduledClass)) {
+      throw new ApiError();
+    }
+    return schedule;
   }
 
   // Returns the assignment as the API saved it, and whether the leaders were
