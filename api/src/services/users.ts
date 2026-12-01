@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   ConditionalCheckFailedException,
   GetItemCommand,
@@ -24,7 +25,18 @@ export interface Person {
   userId?: string;
 }
 
+// Someone already has the email address create() was given.
+export class DuplicateEmailError extends Error {
+  constructor(public readonly existing: Person) {
+    super(`${existing.name} already has that email address.`);
+    this.name = "DuplicateEmailError";
+  }
+}
+
 export interface UserService {
+  // Adds a teacher without an account, such as someone a leader assigns who
+  // never signs in. Throws DuplicateEmailError if someone already has the email.
+  create(person: { name: string; email?: string }): Promise<Person>;
   // The Person with this ID, or undefined if there's no such Person.
   findById(personId: string): Promise<Person | undefined>;
   // The Person linked to a Cognito user, or undefined if nobody is.
@@ -111,6 +123,55 @@ export function createUserService(client: DynamoDBClient, env: Env = process.env
   }
 
   return {
+    // Access pattern 9 in docs/data-model.md. ByEmail can miss a Person
+    // written a moment ago, so two requests with the same email at the same
+    // moment could both get through; a leader adds people one at a time.
+    async create({ name, email }) {
+      const tableName = tableNameFrom(env);
+      const lowerEmail = email?.toLowerCase();
+      if (lowerEmail) {
+        let result;
+        try {
+          result = await client.send(
+            new QueryCommand({
+              TableName: tableName,
+              IndexName: "ByEmail",
+              KeyConditionExpression: "email = :email",
+              ExpressionAttributeValues: { ":email": { S: lowerEmail } },
+              Limit: 1,
+            }),
+          );
+        } catch (err) {
+          throw databaseError(err, env);
+        }
+        const existing = result.Items?.[0];
+        if (existing) {
+          throw new DuplicateEmailError(personFrom(existing));
+        }
+      }
+
+      const person: Person = {
+        personId: randomUUID(),
+        name,
+        role: "teacher",
+        ...(lowerEmail && { email: lowerEmail }),
+      };
+      try {
+        await client.send(
+          new PutItemCommand({
+            TableName: tableName,
+            Item: personItem(person),
+            // A Put replaces any item with the same key, so this makes sure it
+            // never overwrites a Person, even if the UUIDs ever collide.
+            ConditionExpression: "attribute_not_exists(pk)",
+          }),
+        );
+      } catch (err) {
+        throw databaseError(err, env);
+      }
+      return person;
+    },
+
     // Access pattern 16 in docs/data-model.md.
     async findById(personId) {
       let result;

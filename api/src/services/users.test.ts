@@ -12,7 +12,7 @@ import {
 import { mockClient } from "aws-sdk-client-mock";
 import { DatabaseUnavailableError } from "../db/client.js";
 import { SEED_TEACHERS, seedItems } from "../db/seed.js";
-import { createUserService } from "./users.js";
+import { createUserService, DuplicateEmailError } from "./users.js";
 
 const mockDb = mockClient(DynamoDBClient);
 const client = new DynamoDBClient({ region: "local" });
@@ -28,6 +28,98 @@ const personItem = (): Record<string, AttributeValue> =>
 beforeEach(() => {
   mockDb.reset();
   mockDb.on(QueryCommand).resolves({ Items: [personItem()] });
+});
+
+describe("create", () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  beforeEach(() => {
+    mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [] });
+    mockDb.on(PutItemCommand).resolves({});
+  });
+
+  it("adds a teacher with a new ID and no account, keyed as in docs/data-model.md", async () => {
+    const person = await users.create({ name: "Teacher C", email: "Teacher.C@Example.com" });
+
+    expect(person).toEqual({
+      personId: expect.stringMatching(UUID),
+      name: "Teacher C",
+      role: "teacher",
+      email: "teacher.c@example.com",
+    });
+    const calls = mockDb.commandCalls(PutItemCommand);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      Item: {
+        pk: { S: `PERSON#${person.personId}` },
+        sk: { S: "PERSON" },
+        gsi1pk: { S: "PEOPLE" },
+        gsi1sk: { S: `teacher#Teacher C#${person.personId}` },
+        person_id: { S: person.personId },
+        name: { S: "Teacher C" },
+        role: { S: "teacher" },
+        email: { S: "teacher.c@example.com" },
+      },
+      ConditionExpression: "attribute_not_exists(pk)",
+    });
+  });
+
+  it("looks the email up in ByEmail, in lowercase, before adding the Person", async () => {
+    await users.create({ name: "Teacher C", email: "Teacher.C@Example.com" });
+
+    const queries = mockDb.commandCalls(QueryCommand);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      IndexName: "ByEmail",
+      KeyConditionExpression: "email = :email",
+      ExpressionAttributeValues: { ":email": { S: "teacher.c@example.com" } },
+      Limit: 1,
+    });
+  });
+
+  it("adds a teacher without an email, without looking one up", async () => {
+    const person = await users.create({ name: "Teacher D" });
+
+    expect(person).not.toHaveProperty("email");
+    expect(mockDb.commandCalls(QueryCommand)).toHaveLength(0);
+    expect(mockDb.commandCalls(PutItemCommand)[0]?.args[0].input.Item).not.toHaveProperty("email");
+  });
+
+  it("gives each Person a different ID", async () => {
+    const first = await users.create({ name: "Teacher D" });
+    const second = await users.create({ name: "Teacher D" });
+
+    expect(first.personId).not.toBe(second.personId);
+  });
+
+  it("throws DuplicateEmailError, naming who has the email, and adds nobody", async () => {
+    mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [personItem()] });
+
+    const err = await users.create({ name: "Teacher C", email: teacher.email }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(DuplicateEmailError);
+    expect((err as Error).message).toBe(`${teacher.name} already has that email address.`);
+    expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+  });
+
+  it("throws DatabaseUnavailableError and adds nobody when the email lookup fails", async () => {
+    mockDb
+      .on(QueryCommand, { IndexName: "ByEmail" })
+      .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    await expect(users.create({ name: "Teacher C", email: "c@example.com" })).rejects.toBeInstanceOf(
+      DatabaseUnavailableError,
+    );
+    expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+  });
+
+  it("throws DatabaseUnavailableError when the Put fails", async () => {
+    mockDb.on(PutItemCommand).rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    await expect(users.create({ name: "Teacher D" })).rejects.toBeInstanceOf(DatabaseUnavailableError);
+  });
 });
 
 describe("findById", () => {
