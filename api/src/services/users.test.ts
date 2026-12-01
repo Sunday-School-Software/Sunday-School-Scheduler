@@ -30,6 +30,49 @@ beforeEach(() => {
   mockDb.on(QueryCommand).resolves({ Items: [personItem()] });
 });
 
+describe("findById", () => {
+  it("returns the Person with the ID, read from its key", async () => {
+    mockDb.on(GetItemCommand).resolves({ Item: personItem() });
+
+    await expect(users.findById(teacher.personId)).resolves.toEqual({
+      personId: teacher.personId,
+      name: teacher.name,
+      role: "teacher",
+      email: teacher.email,
+      userId: USER_ID,
+    });
+
+    const calls = mockDb.commandCalls(GetItemCommand);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      Key: { pk: { S: `PERSON#${teacher.personId}` }, sk: { S: "PERSON" } },
+    });
+  });
+
+  it("returns the Person without an email when they have none", async () => {
+    const item = personItem();
+    delete item.email;
+    mockDb.on(GetItemCommand).resolves({ Item: item });
+
+    await expect(users.findById(teacher.personId)).resolves.not.toHaveProperty("email");
+  });
+
+  it("returns undefined when there's no such Person", async () => {
+    mockDb.on(GetItemCommand).resolves({});
+
+    await expect(users.findById("nobody")).resolves.toBeUndefined();
+  });
+
+  it("throws DatabaseUnavailableError when DynamoDB fails", async () => {
+    mockDb
+      .on(GetItemCommand)
+      .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    await expect(users.findById(teacher.personId)).rejects.toBeInstanceOf(DatabaseUnavailableError);
+  });
+});
+
 describe("findByUserId", () => {
   it("returns the Person linked to the user, found through the ByUser index", async () => {
     await expect(users.findByUserId(USER_ID)).resolves.toEqual({

@@ -6,10 +6,16 @@ import {
   DuplicateClassError,
   type AssignmentProblem,
   type Class,
+  type ClassAssignment,
   type ClassService,
 } from "../services/classes.js";
+import type { EmailService } from "../services/email.js";
+import type { UserService } from "../services/users.js";
 import { logFailure } from "./auth.js";
 import { requireLeader } from "./caller.js";
+import { appLink, dayOf, oneLine } from "./emailText.js";
+
+type Env = Record<string, string | undefined>;
 
 // The class a request body describes, or the message to send back with 400.
 function classDetailsFrom(body: unknown): Omit<Class, "classId"> | { error: string } {
@@ -44,9 +50,63 @@ const PROBLEM_STATUSES: Record<AssignmentProblem, number> = {
   full: 409,
 };
 
+interface TeacherEmail {
+  subject: string;
+  message: string;
+}
+
+// "Gospel Doctrine on Jan 10".
+const classOn = (assignment: ClassAssignment) => `${oneLine(assignment.className)} on ${dayOf(assignment.date)}`;
+
+function assignedEmail(name: string, assignment: ClassAssignment, env: Env): TeacherEmail {
+  return {
+    subject: `You've been asked to teach ${classOn(assignment)}`,
+    message:
+      `Hi ${oneLine(name)},\n\nYou've been asked to teach ${classOn(assignment)}. ` +
+      `Sign in to confirm or ask for a substitute.\n${appLink(env)}`,
+  };
+}
+
+function replacedEmail(name: string, assignment: ClassAssignment, env: Env): TeacherEmail {
+  return {
+    subject: `You're no longer teaching ${classOn(assignment)}`,
+    message:
+      `Hi ${oneLine(name)},\n\nYou've been taken off ${classOn(assignment)}, ` +
+      `so you don't need to teach it.\n${appLink(env)}`,
+  };
+}
+
+export interface ClassesServices {
+  classes: ClassService;
+  users: UserService;
+  email: EmailService;
+}
+
 // Mount after requireCaller().
-export function classesRouter(classService: ClassService): Router {
+export function classesRouter(services: ClassesServices, env: Env = process.env): Router {
+  const { classes: classService, users, email } = services;
   const router = Router();
+
+  // Emails the person about a change to their classes, if they have an email
+  // address; leaders tell anyone without one in person. It never throws,
+  // because the change is already saved by now, and the leader should hear
+  // that it was.
+  async function emailTeacher(
+    personId: string,
+    compose: (name: string) => TeacherEmail,
+    action: string,
+  ): Promise<void> {
+    try {
+      const person = await users.findById(personId);
+      if (!person?.email) {
+        return;
+      }
+      const { subject, message } = compose(person.name);
+      await email.email([person.email], subject, message);
+    } catch (err) {
+      logFailure(action, err);
+    }
+  }
 
   // Adds a class on one Sunday with the number of teachers it needs (design §4,
   // "Who can do what"). Leaders and admins only, so a teacher gets 403 before
@@ -73,9 +133,10 @@ export function classesRouter(classService: ClassService): Router {
     }
   });
 
-  // Assigns a person to an open slot in the class, as pending (design §4).
-  // Leaders and admins only. A missing class or person gets 404, and a full
-  // class or someone already assigned to it gets 409.
+  // Assigns a person to an open slot in the class, as pending, and emails
+  // them (design §4). Leaders and admins only. A missing class or person gets
+  // 404, and a full class or someone already assigned to it gets 409. If the
+  // email fails, the assignment is still saved, so it's still 201.
   router.post("/:classId/assignments", requireLeader, async (req: Request<{ classId: string }>, res) => {
     const personId = personIdFrom(req.body);
     if (!personId) {
@@ -83,9 +144,9 @@ export function classesRouter(classService: ClassService): Router {
       return;
     }
 
+    let assignment: ClassAssignment;
     try {
-      const assignment = await classService.assign(req.params.classId, personId);
-      res.status(201).json({ assignment });
+      assignment = await classService.assign(req.params.classId, personId);
     } catch (err) {
       if (err instanceof AssignmentError) {
         res.status(PROBLEM_STATUSES[err.problem]).json({ error: err.message });
@@ -95,13 +156,18 @@ export function classesRouter(classService: ClassService): Router {
       res
         .status(err instanceof DatabaseUnavailableError ? 503 : 500)
         .json({ error: "Something went wrong. Please try again." });
+      return;
     }
+
+    await emailTeacher(personId, (name) => assignedEmail(name, assignment, env), "Emailing the new teacher");
+    res.status(201).json({ assignment });
   });
 
   // Replaces the teacher in the path with the person in the body, whose
-  // assignment starts as pending (design §4). Leaders and admins only. A
-  // missing class or person, or a teacher who isn't assigned, gets 404, and a
-  // person who's already assigned to the class gets 409.
+  // assignment starts as pending, and emails them both (design §4). Leaders
+  // and admins only. A missing class or person, or a teacher who isn't
+  // assigned, gets 404, and a person who's already assigned to the class gets
+  // 409. If an email fails, the change is still saved, so it's still 200.
   router.put("/:classId/assignments/:personId", requireLeader, async (req: Request<ReassignParams>, res) => {
     const toPersonId = personIdFrom(req.body);
     if (!toPersonId) {
@@ -109,9 +175,10 @@ export function classesRouter(classService: ClassService): Router {
       return;
     }
 
+    const fromPersonId = req.params.personId;
+    let assignment: ClassAssignment;
     try {
-      const assignment = await classService.reassign(req.params.classId, req.params.personId, toPersonId);
-      res.json({ assignment });
+      assignment = await classService.reassign(req.params.classId, fromPersonId, toPersonId);
     } catch (err) {
       if (err instanceof AssignmentError) {
         res.status(PROBLEM_STATUSES[err.problem]).json({ error: err.message });
@@ -121,7 +188,14 @@ export function classesRouter(classService: ClassService): Router {
       res
         .status(err instanceof DatabaseUnavailableError ? 503 : 500)
         .json({ error: "Something went wrong. Please try again." });
+      return;
     }
+
+    await Promise.all([
+      emailTeacher(toPersonId, (name) => assignedEmail(name, assignment, env), "Emailing the new teacher"),
+      emailTeacher(fromPersonId, (name) => replacedEmail(name, assignment, env), "Emailing the replaced teacher"),
+    ]);
+    res.json({ assignment });
   });
 
   return router;

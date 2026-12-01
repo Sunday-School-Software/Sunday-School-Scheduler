@@ -89,6 +89,7 @@ Every read and write the app makes in Milestones 1 to 3. None of them scans the 
 | 13 | Replace one teacher with another | Class `reassign(class, from, to)` | 2 ([#48]) | Pattern 6 and a GetItem of the new Person, as in pattern 12. Then TransactWriteItems: Delete the old assignment with `attribute_exists(pk)`, ConditionCheck that the new Person still exists, and Put the new assignment as `pending` with `attribute_not_exists(pk)` |
 | 14 | A leader records a response for someone | Class `update(class, person, status)` | 2 ([#49]) | The same UpdateItem as pattern 3; the API checks that the caller is a leader |
 | 15 | A person chooses email or text | User `setNotifyBy(person, channel, phone?)` | 3 | UpdateItem on the Person's key, `SET notify_by` (and `phone`, `text_consent_at` when switching to text) with `attribute_exists(pk)`; the API checks that the caller is that person |
+| 16 | A person's email, to tell them they were assigned to a class or taken off one | User `findById(person_id)` | 2 ([#48]) | GetItem on the Person's key, after pattern 12 or 13 saves the change |
 
 ### Date windows
 
