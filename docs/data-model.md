@@ -87,7 +87,7 @@ Every read and write the app makes in Milestones 1 to 3. None of them scans the 
 | 11 | Add a class | Class `createClass()` | 2 ([#48]) | Query `GSI2`: `gsi2pk = SCHEDULE` and `begins_with(gsi2sk, "<date>#")`, to refuse a name already on that date (ignoring letter case and spaces), then PutItem with `attribute_not_exists(pk)` |
 | 12 | Assign a teacher to a class | Class `assign(class, person)` | 2 ([#48]) | Pattern 6 for the class and its assignments, to refuse a full class or someone already assigned, and GetItem the Person with `ConsistentRead` for the copied fields. Then TransactWriteItems: ConditionCheck that the class and the Person still exist, and Put the assignment as `pending` with `attribute_not_exists(pk)` |
 | 13 | Replace one teacher with another | Class `reassign(class, from, to)` | 2 ([#48]) | Pattern 6 and a GetItem of the new Person, as in pattern 12. Then TransactWriteItems: Delete the old assignment with `attribute_exists(pk)`, ConditionCheck that the new Person still exists, and Put the new assignment as `pending` with `attribute_not_exists(pk)` |
-| 14 | A leader records a response for someone | Class `update(class, person, status)` | 2 ([#49]) | The same UpdateItem as pattern 3; the API checks that the caller is a leader |
+| 14 | A leader records a response for someone | Class `update(class, person, status)` | 2 ([#49]) | The same UpdateItem as pattern 3; the API checks that the caller is a leader and takes the person from the path ([#113]) |
 | 15 | A person chooses email or text | User `setNotifyBy(person, channel, phone?)` | 3 | UpdateItem on the Person's key, `SET notify_by` (and `phone`, `text_consent_at` when switching to text) with `attribute_exists(pk)`; the API checks that the caller is that person |
 | 16 | A person's email, to tell them they were assigned to a class or taken off one | User `findById(person_id)` | 2 ([#48]) | GetItem on the Person's key, after pattern 12 or 13 saves the change |
 
@@ -111,8 +111,8 @@ ConditionExpression: attribute_exists(pk)
 ReturnValues:        ALL_NEW
 ```
 
-- `person_id` is always the caller's own, from the verified JWT and `findByUserId()`. It never comes from the request.
-- **The condition is the permission check.** The assignment exists only if this person is assigned to this class. If they aren't, or a leader has just reassigned the class to someone else, DynamoDB rejects the write with `ConditionalCheckFailedException`, nothing changes, and the API returns 403 ([#38]).
+- For a teacher's own response (pattern 3), `person_id` is always the caller's own, from the verified JWT and `findByUserId()`. It never comes from the request. For a leader recording one (pattern 14), it comes from the path of `PUT /classes/{class}/assignments/{person}`, which only leaders and admins can reach.
+- **The condition is the permission check.** The assignment exists only if this person is assigned to this class. If they aren't, or a leader has just reassigned the class to someone else, DynamoDB rejects the write with `ConditionalCheckFailedException`, nothing changes, and the API returns 403 to a teacher ([#38]) or 404 to a leader ([#113]).
 - **Without the condition**, UpdateItem would create the item if it didn't exist, so a teacher could assign themselves to any class, or bring back an assignment a leader had just removed.
 - Sending the same status twice succeeds both times and leaves the same result, so a retry after an error is safe.
 - The API trims and lowercases `status`, then checks that it's `confirmed` or `substitute requested` before the write (400 otherwise). It saves that canonical spelling.
@@ -150,3 +150,4 @@ The table uses **on-demand capacity** (`PAY_PER_REQUEST`), so there's no capacit
 [#48]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/48
 [#49]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/49
 [#69]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/69
+[#113]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/113

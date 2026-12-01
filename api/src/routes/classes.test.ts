@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
 import {
+  ConditionalCheckFailedException,
   DynamoDBClient,
   GetItemCommand,
   InternalServerError,
@@ -9,8 +10,10 @@ import {
   ResourceNotFoundException,
   TransactionCanceledException,
   TransactWriteItemsCommand,
+  UpdateItemCommand,
   type AttributeValue,
   type GetItemCommandInput,
+  type UpdateItemCommandInput,
 } from "@aws-sdk/client-dynamodb";
 import { MessageRejected, SendEmailCommand, SESv2Client, type SendEmailCommandInput } from "@aws-sdk/client-sesv2";
 import { mockClient } from "aws-sdk-client-mock";
@@ -702,5 +705,134 @@ describe("PUT /api/classes/:classId/assignments/:personId", () => {
       expect((await reassign({ personId: "p2" })).status).toBe(503);
       expect(emails()).toHaveLength(0);
     });
+  });
+});
+
+describe("PUT /api/classes/:classId/assignments/:personId with a status", () => {
+  const record = (body: unknown, personId = "p1") =>
+    request(app)
+      .put(`/api/classes/c1/assignments/${personId}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send(body as object);
+  const updates = () => mockDb.commandCalls(UpdateItemCommand);
+
+  // The assignment as the table saves it with the new status.
+  const savedWith = (status: string): Record<string, AttributeValue> => ({
+    pk: { S: "CLASS#c1" },
+    sk: { S: "ASSIGN#p1" },
+    class_id: { S: "c1" },
+    class_name: { S: "Gospel Doctrine" },
+    date: { S: "2027-01-10" },
+    person_id: { S: "p1" },
+    person_name: { S: "Teacher A" },
+    status: { S: status },
+  });
+
+  beforeEach(() => {
+    mockDb.on(UpdateItemCommand).callsFake((input: UpdateItemCommandInput) => ({
+      Attributes: savedWith(input.ExpressionAttributeValues?.[":status"]?.S ?? ""),
+    }));
+  });
+
+  it.each(["confirmed", "substitute requested"])("records %s for the teacher in the path", async (status) => {
+    const res = await record({ status });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      assignment: { classId: "c1", className: "Gospel Doctrine", date: "2027-01-10", status },
+    });
+    expect(updates()).toHaveLength(1);
+    expect(updates()[0]?.args[0].input.Key).toEqual({ pk: { S: "CLASS#c1" }, sk: { S: "ASSIGN#p1" } });
+    expect(updates()[0]?.args[0].input.ConditionExpression).toBe("attribute_exists(pk)");
+  });
+
+  it("takes the person from the path, not from the caller", async () => {
+    await record({ status: "confirmed" }, "p9");
+
+    expect(updates()[0]?.args[0].input.Key?.sk).toEqual({ S: "ASSIGN#p9" });
+  });
+
+  it("ignores letter case and spaces around the status", async () => {
+    const res = await record({ status: "  Substitute Requested " });
+
+    expect(res.status).toBe(200);
+    expect(updates()[0]?.args[0].input.ExpressionAttributeValues?.[":status"]).toEqual({
+      S: "substitute requested",
+    });
+  });
+
+  it("lets an admin record a response", async () => {
+    mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [callerItem("admin")] });
+
+    expect((await record({ status: "confirmed" })).status).toBe(200);
+  });
+
+  it("returns 403 to a teacher without writing anything", async () => {
+    mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [callerItem("teacher")] });
+
+    const res = await record({ status: "confirmed" });
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "Only leaders can do that." });
+    expect(updates()).toHaveLength(0);
+  });
+
+  it.each([
+    ["pending", { status: "pending" }],
+    ["something else", { status: "maybe" }],
+    ["a blank status", { status: "" }],
+    ["a status that isn't text", { status: 1 }],
+    ["a null status", { status: null }],
+  ])("returns 400 for %s, without writing", async (_name, body) => {
+    const res = await record(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Status must be "confirmed" or "substitute requested".' });
+    expect(updates()).toHaveLength(0);
+  });
+
+  it("returns 400 when the body has both a status and a person, without writing", async () => {
+    const res = await record({ status: "confirmed", personId: "p2" });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Send a status or a person to assign, not both." });
+    expect(updates()).toHaveLength(0);
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 404, without creating one, when the person isn't assigned to the class", async () => {
+    mockDb
+      .on(UpdateItemCommand)
+      .rejects(new ConditionalCheckFailedException({ message: "The conditional request failed", $metadata: {} }));
+
+    const res = await record({ status: "confirmed" }, "p9");
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "That person isn't assigned to that class." });
+    expect(logged()).toEqual([]);
+  });
+
+  it("emails nobody", async () => {
+    expect((await record({ status: "confirmed" })).status).toBe(200);
+    expect(emails()).toHaveLength(0);
+  });
+
+  it("returns 503 and logs the reason when DynamoDB is down", async () => {
+    mockDb.on(UpdateItemCommand).rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    const res = await record({ status: "confirmed" });
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual(somethingWentWrong);
+    expect(logged()).toEqual(["Recording a response failed: DynamoDB is down."]);
+  });
+
+  it("returns a generic 500 for a DynamoDB error that retrying won't fix", async () => {
+    mockDb.on(UpdateItemCommand).rejects(new ResourceNotFoundException({ message: "No table", $metadata: {} }));
+
+    const res = await record({ status: "confirmed" });
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual(somethingWentWrong);
   });
 });
