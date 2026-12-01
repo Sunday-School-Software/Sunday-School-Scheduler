@@ -645,6 +645,8 @@ describe("assign", () => {
   it("reads the class and the person consistently, then writes the assignment in one transaction", async () => {
     await expect(classes.assign("c1", "p3")).resolves.toEqual({
       classId: "c1",
+      className: "Youth Sunday School",
+      date: "2026-11-22",
       personId: "p3",
       personName: "Teacher C",
       status: "pending",
@@ -838,6 +840,8 @@ describe("reassign", () => {
   it("deletes the old assignment and puts the new one in one transaction, even on a full class", async () => {
     await expect(classes.reassign("c1", "p1", "p3")).resolves.toEqual({
       classId: "c1",
+      className: "Gospel Doctrine",
+      date: "2026-11-29",
       personId: "p3",
       personName: "Teacher C",
       status: "pending",

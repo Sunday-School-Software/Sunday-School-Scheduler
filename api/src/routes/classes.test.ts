@@ -10,8 +10,9 @@ import {
   TransactionCanceledException,
   TransactWriteItemsCommand,
   type AttributeValue,
+  type GetItemCommandInput,
 } from "@aws-sdk/client-dynamodb";
-import { SESv2Client } from "@aws-sdk/client-sesv2";
+import { MessageRejected, SendEmailCommand, SESv2Client, type SendEmailCommandInput } from "@aws-sdk/client-sesv2";
 import { mockClient } from "aws-sdk-client-mock";
 import type { Express } from "express";
 import request from "supertest";
@@ -42,8 +43,13 @@ const callerItem = (role: Role): Record<string, AttributeValue> => ({
 });
 
 const mockDb = mockClient(DynamoDBClient);
+const mockSes = mockClient(SESv2Client);
 const key = createSigningKey();
-const env = { DYNAMODB_TABLE: "test-table" };
+const env = {
+  DYNAMODB_TABLE: "test-table",
+  EMAIL_FROM: "no-reply@scheduler.example.org",
+  APP_URL: "https://scheduler.example.org",
+};
 let app: Express;
 let token: string;
 
@@ -80,6 +86,8 @@ const numTeachersError = { error: "The number of teachers must be a whole number
 
 beforeEach(() => {
   mockDb.reset();
+  mockSes.reset();
+  mockSes.on(SendEmailCommand).resolves({ MessageId: "message-1" });
   mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [callerItem("leader")] });
   mockDb.on(QueryCommand, { IndexName: "GSI2" }).resolves({ Items: [] });
   mockDb.on(PutItemCommand).resolves({});
@@ -252,9 +260,32 @@ const classWithTeacherA = (numTeachers: number): Record<string, AttributeValue>[
   },
 ];
 
-const personB = { pk: { S: "PERSON#p2" }, sk: { S: "PERSON" }, name: { S: "Teacher B" }, role: { S: "teacher" } };
+// A teacher's Person, as the User Service stores it.
+const personItem = (personId: string, name: string, email?: string): Record<string, AttributeValue> => ({
+  pk: { S: `PERSON#${personId}` },
+  sk: { S: "PERSON" },
+  person_id: { S: personId },
+  name: { S: name },
+  role: { S: "teacher" },
+  ...(email && { email: { S: email } }),
+});
+const personA = personItem("p1", "Teacher A", "teacher.a@example.com");
+const personB = personItem("p2", "Teacher B", "teacher.b@example.com");
+
+// The Persons in the table for the current test, keyed by pk.
+let people = new Map<string, Record<string, AttributeValue>>();
+const setPeople = (...items: Record<string, AttributeValue>[]) => {
+  people = new Map(items.map((item) => [item.pk!.S!, item]));
+};
+// Like DynamoDB, answer a GetItem with the Person it asks for, if there is one.
+const getPeople = () =>
+  mockDb.on(GetItemCommand).callsFake((input: GetItemCommandInput) => {
+    const item = people.get(input.Key?.pk?.S ?? "");
+    return item ? { Item: item } : {};
+  });
 
 const transactions = () => mockDb.commandCalls(TransactWriteItemsCommand);
+const emails = () => mockSes.commandCalls(SendEmailCommand).map((call): SendEmailCommandInput => call.args[0].input);
 
 const classQuery = { KeyConditionExpression: "pk = :pk" };
 
@@ -267,7 +298,8 @@ describe("POST /api/classes/:classId/assignments", () => {
 
   beforeEach(() => {
     mockDb.on(QueryCommand, classQuery).resolves({ Items: classWithTeacherA(2) });
-    mockDb.on(GetItemCommand).resolves({ Item: personB });
+    setPeople(personA, personB);
+    getPeople();
     mockDb.on(TransactWriteItemsCommand).resolves({});
   });
 
@@ -276,7 +308,14 @@ describe("POST /api/classes/:classId/assignments", () => {
 
     expect(res.status).toBe(201);
     expect(res.body).toEqual({
-      assignment: { classId: "c1", personId: "p2", personName: "Teacher B", status: "pending" },
+      assignment: {
+        classId: "c1",
+        className: "Gospel Doctrine",
+        date: "2027-01-10",
+        personId: "p2",
+        personName: "Teacher B",
+        status: "pending",
+      },
     });
     expect(transactions()).toHaveLength(1);
   });
@@ -392,6 +431,102 @@ describe("POST /api/classes/:classId/assignments", () => {
     expect(res.body).toEqual(somethingWentWrong);
     expect(logged()).toEqual(["Assigning a teacher failed: Requested resource not found"]);
   });
+
+  describe("emailing the new teacher", () => {
+    it("emails the teacher once the assignment is saved, with a link to the app", async () => {
+      const res = await assign({ personId: "p2" });
+
+      expect(res.status).toBe(201);
+      expect(emails()).toEqual([
+        {
+          FromEmailAddress: "Sunday School Scheduler <no-reply@scheduler.example.org>",
+          Destination: { ToAddresses: ["teacher.b@example.com"] },
+          Content: {
+            Simple: {
+              Subject: { Data: "You've been asked to teach Gospel Doctrine on Jan 10", Charset: "UTF-8" },
+              Body: {
+                Text: {
+                  Data:
+                    "Hi Teacher B,\n\nYou've been asked to teach Gospel Doctrine on Jan 10. " +
+                    "Sign in to confirm or ask for a substitute.\n\n" +
+                    "Open Sunday School Scheduler: https://scheduler.example.org\n",
+                  Charset: "UTF-8",
+                },
+              },
+            },
+          },
+        },
+      ]);
+      expect(logged()).toEqual([]);
+    });
+
+    it("skips a teacher without an email, without logging a failure", async () => {
+      setPeople(personA, personItem("p2", "Teacher B"));
+
+      const res = await assign({ personId: "p2" });
+
+      expect(res.status).toBe(201);
+      expect(transactions()).toHaveLength(1);
+      expect(emails()).toHaveLength(0);
+      expect(logged()).toEqual([]);
+    });
+
+    it("still saves and returns 201 when SES fails, and logs it without the address", async () => {
+      mockSes.on(SendEmailCommand).rejects(
+        new MessageRejected({ message: "Email address is not verified: teacher.b@example.com", $metadata: {} }),
+      );
+
+      const res = await assign({ personId: "p2" });
+
+      expect(res.status).toBe(201);
+      expect((res.body as { assignment: { personId: string } }).assignment.personId).toBe("p2");
+      expect(transactions()).toHaveLength(1);
+      expect(logged()).toEqual(["Emailing the new teacher failed: SES couldn't send the email (MessageRejected)."]);
+    });
+
+    it("still returns 201 when the teacher can't be read after the save", async () => {
+      // The Class Service's read of the Person works, and the User Service's,
+      // after the transaction, fails.
+      mockDb
+        .on(GetItemCommand)
+        .resolvesOnce({ Item: personB })
+        .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+      const res = await assign({ personId: "p2" });
+
+      expect(res.status).toBe(201);
+      expect(transactions()).toHaveLength(1);
+      expect(emails()).toHaveLength(0);
+      expect(logged()).toEqual(["Emailing the new teacher failed: DynamoDB is down."]);
+    });
+
+    it("emails nobody when the assignment is refused", async () => {
+      mockDb.on(QueryCommand, classQuery).resolves({ Items: classWithTeacherA(1) });
+
+      expect((await assign({ personId: "p2" })).status).toBe(409);
+      expect(emails()).toHaveLength(0);
+    });
+
+    it("emails nobody when a teacher tries to assign", async () => {
+      mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [callerItem("teacher")] });
+
+      expect((await assign({ personId: "p2" })).status).toBe(403);
+      expect(emails()).toHaveLength(0);
+    });
+
+    it("keeps the class's name on one line in the subject", async () => {
+      const [classItem, teacherA] = classWithTeacherA(2);
+      mockDb.on(QueryCommand, classQuery).resolves({
+        Items: [{ ...classItem, name: { S: "Gospel\r\nBcc: someone  Doctrine" } }, teacherA!],
+      });
+
+      await assign({ personId: "p2" });
+
+      expect(emails()[0]?.Content?.Simple?.Subject?.Data).toBe(
+        "You've been asked to teach Gospel Bcc: someone Doctrine on Jan 10",
+      );
+    });
+  });
 });
 
 describe("PUT /api/classes/:classId/assignments/:personId", () => {
@@ -403,7 +538,8 @@ describe("PUT /api/classes/:classId/assignments/:personId", () => {
 
   beforeEach(() => {
     mockDb.on(QueryCommand, classQuery).resolves({ Items: classWithTeacherA(1) });
-    mockDb.on(GetItemCommand).resolves({ Item: personB });
+    setPeople(personA, personB);
+    getPeople();
     mockDb.on(TransactWriteItemsCommand).resolves({});
   });
 
@@ -412,7 +548,14 @@ describe("PUT /api/classes/:classId/assignments/:personId", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      assignment: { classId: "c1", personId: "p2", personName: "Teacher B", status: "pending" },
+      assignment: {
+        classId: "c1",
+        className: "Gospel Doctrine",
+        date: "2027-01-10",
+        personId: "p2",
+        personName: "Teacher B",
+        status: "pending",
+      },
     });
     const writes = transactions()[0]?.args[0].input.TransactItems;
     expect(writes?.[0]?.Delete?.Key).toEqual({ pk: { S: "CLASS#c1" }, sk: { S: "ASSIGN#p1" } });
@@ -482,5 +625,82 @@ describe("PUT /api/classes/:classId/assignments/:personId", () => {
     expect(res.status).toBe(503);
     expect(res.body).toEqual(somethingWentWrong);
     expect(logged()).toEqual(["Reassigning a teacher failed: DynamoDB is down."]);
+  });
+
+  describe("emailing the teachers", () => {
+    const sentTo = (address: string) => emails().find((sent) => sent.Destination?.ToAddresses?.[0] === address);
+
+    it("emails the new teacher and the replaced one once the change is saved", async () => {
+      const res = await reassign({ personId: "p2" });
+
+      expect(res.status).toBe(200);
+      expect(emails()).toHaveLength(2);
+      expect(sentTo("teacher.b@example.com")?.Content?.Simple?.Subject?.Data).toBe(
+        "You've been asked to teach Gospel Doctrine on Jan 10",
+      );
+      expect(sentTo("teacher.a@example.com")?.Content?.Simple).toEqual({
+        Subject: { Data: "You're no longer teaching Gospel Doctrine on Jan 10", Charset: "UTF-8" },
+        Body: {
+          Text: {
+            Data:
+              "Hi Teacher A,\n\nYou've been taken off Gospel Doctrine on Jan 10, so you don't need to teach it.\n\n" +
+              "Open Sunday School Scheduler: https://scheduler.example.org\n",
+            Charset: "UTF-8",
+          },
+        },
+      });
+      expect(logged()).toEqual([]);
+    });
+
+    it("skips whichever teacher has no email and still emails the other", async () => {
+      setPeople(personItem("p1", "Teacher A"), personB);
+
+      const res = await reassign({ personId: "p2" });
+
+      expect(res.status).toBe(200);
+      expect(emails().map((sent) => sent.Destination?.ToAddresses)).toEqual([["teacher.b@example.com"]]);
+      expect(logged()).toEqual([]);
+    });
+
+    it("still saves, returns 200 and emails the new teacher when SES fails for the replaced one", async () => {
+      mockSes
+        .on(SendEmailCommand, { Destination: { ToAddresses: ["teacher.a@example.com"] } })
+        .rejects(new MessageRejected({ message: "Email address is not verified", $metadata: {} }));
+
+      const res = await reassign({ personId: "p2" });
+
+      expect(res.status).toBe(200);
+      expect(transactions()).toHaveLength(1);
+      expect(emails()).toHaveLength(2);
+      expect(logged()).toEqual([
+        "Emailing the replaced teacher failed: SES couldn't send the email (MessageRejected).",
+      ]);
+    });
+
+    it("still returns 200 when SES fails for both", async () => {
+      mockSes.on(SendEmailCommand).rejects(new MessageRejected({ message: "Rejected", $metadata: {} }));
+
+      const res = await reassign({ personId: "p2" });
+
+      expect(res.status).toBe(200);
+      expect(logged().sort()).toEqual([
+        "Emailing the new teacher failed: SES couldn't send the email (MessageRejected).",
+        "Emailing the replaced teacher failed: SES couldn't send the email (MessageRejected).",
+      ]);
+    });
+
+    it("emails nobody when the change is refused", async () => {
+      expect((await reassign({ personId: "p1" })).status).toBe(409);
+      expect(emails()).toHaveLength(0);
+    });
+
+    it("emails nobody when the write fails", async () => {
+      mockDb
+        .on(TransactWriteItemsCommand)
+        .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+      expect((await reassign({ personId: "p2" })).status).toBe(503);
+      expect(emails()).toHaveLength(0);
+    });
   });
 });

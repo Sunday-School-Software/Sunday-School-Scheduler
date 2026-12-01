@@ -70,9 +70,13 @@ export class DuplicateClassError extends Error {
   }
 }
 
-// One teacher's new place in a class, as assign() and reassign() save it.
+// One teacher's new place in a class, as assign() and reassign() save it,
+// with the class's name and date for the email to the teacher.
 export interface ClassAssignment extends ScheduledTeacher {
   classId: string;
+  className: string;
+  // YYYY-MM-DD
+  date: string;
 }
 
 // Why assign() or reassign() changed nothing. The route answers 404 for the
@@ -364,7 +368,7 @@ export function createClassService(client: DynamoDBClient, env: Env = process.en
         ],
         [noClass(), noPerson(), alreadyAssigned(personName)],
       );
-      return { classId, personId, personName, status: "pending" };
+      return { classId, className: read.found.name, date: read.found.date, personId, personName, status: "pending" };
     },
 
     // Access pattern 11 in docs/data-model.md. Two leaders adding the same
@@ -536,7 +540,14 @@ export function createClassService(client: DynamoDBClient, env: Env = process.en
         ],
         [notAssigned(), noPerson(), alreadyAssigned(personName)],
       );
-      return { classId, personId: toPersonId, personName, status: "pending" };
+      return {
+        classId,
+        className: read.found.name,
+        date: read.found.date,
+        personId: toPersonId,
+        personName,
+        status: "pending",
+      };
     },
 
     // Access pattern 3 in docs/data-model.md ("The conditional write").

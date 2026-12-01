@@ -204,10 +204,12 @@ To assign someone to a class, again with a leader's token, post their `personId`
 curl -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
   -d '{"personId":"<person ID>"}' \
   http://localhost:3000/api/classes/<class ID>/assignments
-# {"assignment":{"classId":"<class ID>","personId":"<person ID>","personName":"Teacher A","status":"pending"}} (201)
+# {"assignment":{"classId":"<class ID>","className":"Gospel Doctrine","date":"2026-12-06","personId":"<person ID>","personName":"Teacher A","status":"pending"}} (201)
 ```
 
 To replace a teacher, put the new person's `personId` to the old teacher's assignment, `PUT /api/classes/<class ID>/assignments/<old person ID>`, with the same body. It answers `200` with the new assignment, which starts as `pending`, and the old one is gone. Both answer `404` when the class, the new person, or (for a replacement) the old teacher's assignment doesn't exist, and `409` when the person is already assigned to the class or, for a new assignment, the class already has `numTeachers` teachers. Nothing changes when they refuse.
+
+Once the change is saved, the API emails the new teacher, such as "You've been asked to teach Gospel Doctrine on Dec 6", with a link to `APP_URL`, and for a replacement it also tells the old teacher they're no longer teaching it. Someone without an email address gets no email; a leader tells them in person. A failed email is logged, as `Emailing the new teacher failed: ...` or `Emailing the replaced teacher failed: ...`, and the change stays saved, so the answer is still `201` or `200`. `EMAIL_FROM` is blank locally, so the seeded teachers' emails fail with that log line.
 
 ## Tests
 

@@ -30,6 +30,7 @@ Details for each revision are in the commit messages (`git log docs/design.md`).
 | 2026-11-21 | Hyrum Kammerman | §4: Terraform also verifies the domain in SES, and the role can send email only from it |
 | 2026-11-22 | Hyrum Kammerman | §4: the Email Service's `email()` takes a subject |
 | 2026-11-30 | Hyrum Kammerman | §4: the API row lists 404, for assigning to a missing class or person, and the User Service has `listPeople()` |
+| 2026-11-30 | Hyrum Kammerman | §4: the User Service has `findById()`, for the emails to teachers who are assigned or replaced |
 
 ---
 
@@ -97,7 +98,7 @@ The UI runs in the browser. Everything else is one Node (TypeScript) process on 
 | UI | Sign-in, teacher dashboard, leader schedule, teacher actions, and messages. | API | HTTPS JSON with the JWT, e.g. `POST /login`, `GET /assignments`, `PUT /assignments/{class}` |
 | API | Verifies caller, checks their role, calls services, and sends notifications by each person's chosen channel. | UI and the services | HTTP routes returning JSON and status codes (200, 201, 400, 401, 403, 404, 409, 429, 500, 503) |
 | Auth Service | Signs users up and in through Cognito and verifies JWTs | Cognito | `register()`, `verifyEmail()`, `resendCode()`, `login()`, `logout()` → JWT; `verify(jwt)` → user_id; `profile(jwt)` → email and name |
-| User Service | Creates people, links and finds accounts and roles, and stores how each person wants to be notified | DB | `create(name, email?)`, `linkAccount(user_id, email, name)`, `findByUserId(user_id)` → Person, `listLeaders()` → leaders' contact details, `listPeople()` → everyone; Milestone 3: `setNotifyBy(person, channel, phone?)` |
+| User Service | Creates people, links and finds accounts and roles, and stores how each person wants to be notified | DB | `create(name, email?)`, `linkAccount(user_id, email, name)`, `findById(person_id)` and `findByUserId(user_id)` → Person, `listLeaders()` → leaders' contact details, `listPeople()` → everyone; Milestone 3: `setNotifyBy(person, channel, phone?)` |
 | Class Service | Classes, assignments and responses | DB | `createClass(name, date, num_teachers)`, `assign(class, person)`, `reassign(class, from, to)`, `listAssignments(person_id, dates)`, `listSchedule(dates)`, `update(class, person, status)` |
 | Email Service | Sends notification emails. | SES | `email(addresses, subject, message)` → OK/error |
 | SMS Service (Milestone 3) | Sends notification texts from the app's toll-free number. | End User Messaging | `text(phoneNumbers, message)` → OK/error |

@@ -36,7 +36,7 @@ export function createApp(services: Services, env: Record<string, string | undef
   app.use("/api/me", meRouter());
   app.use("/api/assignments", assignmentsRouter(services, env));
   app.use("/api/schedule", scheduleRouter(services.classes));
-  app.use("/api/classes", classesRouter(services.classes));
+  app.use("/api/classes", classesRouter(services, env));
   app.use("/api/people", peopleRouter(services.users));
 
   app.use(bodyErrorHandler);

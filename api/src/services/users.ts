@@ -25,6 +25,8 @@ export interface Person {
 }
 
 export interface UserService {
+  // The Person with this ID, or undefined if there's no such Person.
+  findById(personId: string): Promise<Person | undefined>;
   // The Person linked to a Cognito user, or undefined if nobody is.
   findByUserId(userId: string): Promise<Person | undefined>;
   // The Person for a signed-in account that findByUserId() didn't find. For
@@ -109,6 +111,22 @@ export function createUserService(client: DynamoDBClient, env: Env = process.env
   }
 
   return {
+    // Access pattern 16 in docs/data-model.md.
+    async findById(personId) {
+      let result;
+      try {
+        result = await client.send(
+          new GetItemCommand({
+            TableName: tableNameFrom(env),
+            Key: { pk: { S: `PERSON#${personId}` }, sk: { S: "PERSON" } },
+          }),
+        );
+      } catch (err) {
+        throw databaseError(err, env);
+      }
+      return result.Item && personFrom(result.Item);
+    },
+
     // Access pattern 1 in docs/data-model.md.
     async findByUserId(userId) {
       let result;

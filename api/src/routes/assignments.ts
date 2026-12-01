@@ -11,20 +11,14 @@ import type { EmailService } from "../services/email.js";
 import type { UserService } from "../services/users.js";
 import { logFailure } from "./auth.js";
 import { callerOf } from "./caller.js";
+import { appLink, dayOf, oneLine } from "./emailText.js";
 
 type Env = Record<string, string | undefined>;
 
-const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-
-// A name on one line, so it can't break the subject line.
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-
-// "Teacher A confirmed Gospel Doctrine on Nov 22". The date is a day on the
-// calendar, so it's formatted in UTC, where midnight on that day stays that day.
+// "Teacher A confirmed Gospel Doctrine on Nov 22".
 function responseSentence(teacherName: string, assignment: Assignment): string {
   const action = assignment.status === "confirmed" ? "confirmed" : "requested a substitute for";
-  const date = shortDate.format(new Date(`${assignment.date}T00:00:00Z`));
-  return `${oneLine(teacherName)} ${action} ${oneLine(assignment.className)} on ${date}`;
+  return `${oneLine(teacherName)} ${action} ${oneLine(assignment.className)} on ${dayOf(assignment.date)}`;
 }
 
 // Design §4, step 6: emails every leader that has an email address about the
@@ -46,11 +40,7 @@ async function notifyLeaders(
     }
 
     const sentence = responseSentence(teacherName, assignment);
-    // APP_URL is read on each call, like EMAIL_FROM. Without it, the email
-    // still goes out, just without the link.
-    const appUrl = env.APP_URL?.trim();
-    const message = appUrl ? `${sentence}.\n\nOpen Sunday School Scheduler: ${appUrl}\n` : `${sentence}.\n`;
-    await email.email(addresses, sentence, message);
+    await email.email(addresses, sentence, `${sentence}.\n${appLink(env)}`);
     return true;
   } catch (err) {
     logFailure("Emailing the leaders", err);
