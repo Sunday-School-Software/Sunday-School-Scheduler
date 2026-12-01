@@ -107,7 +107,9 @@ export default function Schedule(props: Props) {
       )}
       {!isLoading && schedule && schedule.length > 0 && (
         <>
-          <p className="mt-6">Click or tap a class to assign or reassign its teachers.</p>
+          <p className="mt-6">
+            Click or tap a class to assign or reassign its teachers, or to record their answers.
+          </p>
           <ScheduleGrid grid={gridOf(schedule)} labelledBy={headingId} onTeacherSaved={teacherSaved} />
         </>
       )}

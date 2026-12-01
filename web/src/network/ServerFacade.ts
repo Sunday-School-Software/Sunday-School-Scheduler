@@ -248,6 +248,19 @@ export class ServerFacade {
     await this.request("PUT", path, { body: { personId: toPersonId }, token });
   }
 
+  // Records a teacher's answer for them, as a leader. Nobody is emailed.
+  // A teacher who isn't assigned to the class (404) throws ApiError with the
+  // API's message.
+  public async recordResponse(
+    token: string,
+    classId: string,
+    personId: string,
+    status: ResponseStatus,
+  ): Promise<void> {
+    const path = `/api/classes/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(personId)}`;
+    await this.request("PUT", path, { body: { status }, token });
+  }
+
   // Returns the assignment as the API saved it, and whether the leaders were
   // emailed. Anything but notified: true counts as not emailed, so the teacher
   // is never told the leaders know when they might not.

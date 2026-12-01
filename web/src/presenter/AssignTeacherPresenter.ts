@@ -1,4 +1,5 @@
 import { formatDate } from "../dates.ts";
+import type { ResponseStatus } from "../model/Assignment.ts";
 import type { Person } from "../model/Person.ts";
 import type { Class, ScheduledTeacher } from "../model/Schedule.ts";
 import { ClassService } from "../model/service/ClassService.ts";
@@ -12,7 +13,8 @@ export interface AssignTeacherView extends SignedInView {
   teacherSaved: (message: string) => void;
 }
 
-// Picks a person for one class, to fill an open slot or replace a teacher.
+// Picks a person for one class, to fill an open slot or replace a teacher,
+// or records a teacher's answer for them.
 export class AssignTeacherPresenter extends SignedInPresenter<AssignTeacherView> {
   private _classService = new ClassService();
   private _userService = new UserService();
@@ -46,6 +48,19 @@ export class AssignTeacherPresenter extends SignedInPresenter<AssignTeacherView>
     await this.save(
       () => this.classService.reassignTeacher(token, scheduled.classId, from.personId, to.personId),
       `Replaced ${from.personName} with ${to.name} in ${scheduled.name} on ${formatDate(scheduled.date)}.`,
+    );
+  }
+
+  public async recordResponse(
+    token: string,
+    scheduled: Class,
+    teacher: ScheduledTeacher,
+    status: ResponseStatus,
+  ) {
+    const answer = status === "confirmed" ? "confirmed" : "asked for a substitute";
+    await this.save(
+      () => this.classService.recordResponse(token, scheduled.classId, teacher.personId, status),
+      `Recorded that ${teacher.personName} ${answer} for ${scheduled.name} on ${formatDate(scheduled.date)}.`,
     );
   }
 

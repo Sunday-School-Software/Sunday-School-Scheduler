@@ -392,7 +392,9 @@ describe("Schedule", () => {
       mockAssignApi([classWith("c1", 3, [teacherA])], [201, {}]);
       renderSchedule();
 
-      expect(await screen.findByText("Click or tap a class to assign or reassign its teachers.")).toBeInTheDocument();
+      expect(
+        await screen.findByText("Click or tap a class to assign or reassign its teachers, or to record their answers."),
+      ).toBeInTheDocument();
 
       const { dialog } = await openDialog();
 
@@ -467,6 +469,70 @@ describe("Schedule", () => {
         headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
         body: JSON.stringify({ personId: "p3" }),
       });
+    });
+
+    it("records a teacher's answer, and the grid and the modal show it without a reload", async () => {
+      const fetchMock = mockAssignApi(
+        [{ ...classWith("c1", 1, [teacherB]), coverage: "tentative" }],
+        [200, { assignment: {} }],
+        [{ ...classWith("c1", 1, [{ ...teacherB, status: "confirmed" }]), coverage: "covered" }],
+      );
+      renderSchedule();
+
+      const { user, table, dialog } = await openDialog();
+      // A pending teacher can be confirmed or need a substitute.
+      expect(dialog.getByRole("button", { name: "Request a substitute for Teacher B" })).toBeInTheDocument();
+      await user.click(dialog.getByRole("button", { name: "Confirm Teacher B" }));
+
+      expect(await within(table).findByText("Teacher B: Confirmed")).toBeInTheDocument();
+      expect(within(table).getByText("Covered")).toBeInTheDocument();
+      expect(dialog.getByText("Teacher B · Confirmed")).toBeInTheDocument();
+      // Only the answer that would change something is offered now.
+      expect(dialog.queryByRole("button", { name: "Confirm Teacher B" })).not.toBeInTheDocument();
+      expect(dialog.getByRole("button", { name: "Request a substitute for Teacher B" })).toBeInTheDocument();
+      expect(dialog.getByRole("status")).toHaveTextContent(
+        `Recorded that Teacher B confirmed for Class c1 on ${formatDate("2026-12-06")}.`,
+      );
+      expect(dialog.getByRole("heading", { name: "Class c1" })).toHaveFocus();
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c1/assignments/p2", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ status: "confirmed" }),
+      });
+    });
+
+    it("shows the API's message in the modal when recording an answer fails", async () => {
+      const message = "That person isn't assigned to that class.";
+      mockAssignApi([classWith("c1", 1, [teacherA])], [404, { error: message }]);
+      renderSchedule();
+
+      const { user, table, dialog } = await openDialog();
+      await user.click(dialog.getByRole("button", { name: "Request a substitute for Teacher A" }));
+
+      expect(await dialog.findByRole("alert")).toHaveTextContent(message);
+      expect(within(table).getByText("Teacher A: Confirmed")).toBeInTheDocument();
+      expect(loadingStatus()).toBeEmptyDOMElement();
+    });
+
+    it("offers only Confirm for a teacher who asked for a substitute", async () => {
+      mockAssignApi([classWith("c1", 1, [{ ...teacherB, status: "substitute requested" }])], [200, {}]);
+      renderSchedule();
+
+      const { dialog } = await openDialog();
+
+      expect(dialog.getByRole("button", { name: "Confirm Teacher B" })).toBeInTheDocument();
+      expect(dialog.queryByRole("button", { name: "Request a substitute for Teacher B" })).not.toBeInTheDocument();
+    });
+
+    it("offers answers even when everyone is already teaching the class", async () => {
+      const everyone = people.map(({ personId, name }) => ({ personId, personName: name, status: "pending" }));
+      mockAssignApi([classWith("c1", 3, everyone)], [200, {}]);
+      renderSchedule();
+
+      const { dialog } = await openDialog();
+
+      expect(await dialog.findByText("Everyone is already teaching this class.")).toBeInTheDocument();
+      expect(dialog.getByRole("button", { name: "Confirm Leader C" })).toBeInTheDocument();
     });
 
     it("shows the API's message in the modal, keeps the choice and doesn't reload", async () => {
