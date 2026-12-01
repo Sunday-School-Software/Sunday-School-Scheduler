@@ -22,7 +22,7 @@ describe("Login", () => {
 
     expect(
       screen.getByText(
-        "Sunday School Scheduler helps leaders and teachers coordinate teaching schedules so every lesson is covered.",
+        "Welcome to Sunday School Scheduler! We help leaders and teachers coordinate teaching schedules so every lesson is covered.",
       ),
     ).toBeInTheDocument();
   });
