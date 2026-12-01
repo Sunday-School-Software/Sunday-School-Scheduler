@@ -7,6 +7,7 @@ import {
 } from "../model/Assignment.ts";
 import { ROLES, type Caller, type Role } from "../model/Caller.ts";
 import { ApiError, UnauthorizedError } from "../model/errors.ts";
+import type { Person } from "../model/Person.ts";
 import {
   COVERAGES,
   type Class,
@@ -69,6 +70,14 @@ function isCaller(value: unknown): value is Caller {
   }
   const item = value as Record<string, unknown>;
   return isNonEmptyString(item.name) && ROLES.includes(item.role as Role);
+}
+
+function isPerson(value: unknown): value is Person {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const item = value as Record<string, unknown>;
+  return isNonEmptyString(item.personId) && isNonEmptyString(item.name) && ROLES.includes(item.role as Role);
 }
 
 function isScheduledTeacher(value: unknown): value is ScheduledTeacher {
@@ -188,6 +197,40 @@ export class ServerFacade {
       date: created.date,
       numTeachers: created.numTeachers,
     };
+  }
+
+  // Everyone, sorted by name, for the leader's picker. Throws ApiError if
+  // anyone is malformed, as listSchedule() does.
+  public async listPeople(token: string): Promise<Person[]> {
+    const body = await this.request("GET", "/api/people", { token });
+    const people = (body as { people?: unknown } | undefined)?.people;
+    if (!Array.isArray(people) || !people.every(isPerson)) {
+      throw new ApiError();
+    }
+    return people.map(({ personId, name, role }) => ({ personId, name, role }));
+  }
+
+  // Assigns the person to an open slot in the class, as pending. A missing
+  // class or person (404), a full class or someone already assigned (409)
+  // throws ApiError with the API's message.
+  public async assignTeacher(token: string, classId: string, personId: string): Promise<void> {
+    await this.request("POST", `/api/classes/${encodeURIComponent(classId)}/assignments`, {
+      body: { personId },
+      token,
+    });
+  }
+
+  // Replaces one of the class's teachers with another person, as pending.
+  // Errors as assignTeacher(), plus 404 when the replaced teacher isn't
+  // assigned to the class.
+  public async reassignTeacher(
+    token: string,
+    classId: string,
+    fromPersonId: string,
+    toPersonId: string,
+  ): Promise<void> {
+    const path = `/api/classes/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(fromPersonId)}`;
+    await this.request("PUT", path, { body: { personId: toPersonId }, token });
   }
 
   // Returns the assignment as the API saved it, and whether the leaders were

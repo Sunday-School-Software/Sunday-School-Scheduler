@@ -27,6 +27,23 @@ export class ClassService {
     return this.serverFacade.listSchedule(token);
   }
 
+  // Assigns the person to an open slot in the class, as pending. Leaders and
+  // admins only.
+  public async assignTeacher(token: string, classId: string, personId: string): Promise<void> {
+    return this.serverFacade.assignTeacher(token, classId, personId);
+  }
+
+  // Replaces one of the class's teachers with another person, as pending.
+  // Leaders and admins only.
+  public async reassignTeacher(
+    token: string,
+    classId: string,
+    fromPersonId: string,
+    toPersonId: string,
+  ): Promise<void> {
+    return this.serverFacade.reassignTeacher(token, classId, fromPersonId, toPersonId);
+  }
+
   // Saves the signed-in user's answer for one of their classes, and says
   // whether the leaders were emailed about it.
   public async updateAssignment(

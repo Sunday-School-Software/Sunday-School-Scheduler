@@ -130,10 +130,15 @@ describe("Schedule", () => {
     expect(within(gospelDoctrine!).getByRole("rowheader")).toHaveTextContent("Gospel Doctrine");
     expect(within(youth!).getByRole("rowheader")).toHaveTextContent("Youth Sunday School");
     const cellText = (row: HTMLElement) => within(row).getAllByRole("cell").map((cell) => cell.textContent);
-    expect(cellText(gospelDoctrine!)).toEqual(["–No class", "UncoveredTeacher A: Substitute requested"]);
+    // Each class ends with its Edit teachers button.
+    const edit = (name: string, date: string) => `Edit teachers for ${name} on ${formatLongDate(date)}`;
+    expect(cellText(gospelDoctrine!)).toEqual([
+      "–No class",
+      `UncoveredTeacher A: Substitute requested${edit("Gospel Doctrine", "2026-12-13")}`,
+    ]);
     expect(cellText(youth!)).toEqual([
-      "TentativeTeacher B: ConfirmedTeacher C: Pending",
-      "CoveredTeacher B: Confirmed",
+      `TentativeTeacher B: ConfirmedTeacher C: Pending${edit("Youth Sunday School", "2026-12-06")}`,
+      `CoveredTeacher B: Confirmed${edit("Youth Sunday School", "2026-12-13")}`,
     ]);
 
     // Each class's cell is colored by its coverage. The coverage's name is
@@ -334,6 +339,203 @@ describe("Schedule", () => {
 
       await userEvent.setup().type(name, "Primary");
       expect(name).toHaveValue("Primary");
+    });
+  });
+
+  describe("editing a class's teachers", () => {
+    const people = [
+      { personId: "p1", name: "Teacher A", role: "teacher" },
+      { personId: "p2", name: "Teacher B", role: "teacher" },
+      { personId: "p3", name: "Leader C", role: "leader" },
+    ];
+    const teacherA = { personId: "p1", personName: "Teacher A", status: "confirmed" };
+    const teacherB = { personId: "p2", personName: "Teacher B", status: "pending" };
+    const editName = `Edit teachers for Class c1 on ${formatLongDate("2026-12-06")}`;
+
+    // GET /api/people answers `people`. GET /api/schedule answers `before`
+    // until an assign (POST) or reassign (PUT) has answered `save`, then `after`.
+    function mockAssignApi(before: unknown[], save: [status: number, body: unknown], after: unknown[] = before) {
+      let saved = false;
+      const respond = (status: number, body: unknown) =>
+        ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) }) as Response;
+      const fetchMock = jest.fn<typeof fetch>((input) => {
+        if (input === "/api/people") {
+          return Promise.resolve(respond(200, { people }));
+        }
+        if (typeof input === "string" && input.includes("/assignments")) {
+          saved = true;
+          return Promise.resolve(respond(...save));
+        }
+        return Promise.resolve(respond(200, { schedule: saved ? after : before }));
+      });
+      globalThis.fetch = fetchMock;
+      return fetchMock;
+    }
+
+    const saves = (fetchMock: ReturnType<typeof mockAssignApi>) =>
+      fetchMock.mock.calls.filter(([input]) => typeof input === "string" && input.includes("/assignments"));
+
+    async function openDialog() {
+      const user = userEvent.setup();
+      const table = await screen.findByRole("table", { name: "Schedule" });
+      await user.click(within(table).getByRole("button", { name: editName }));
+      const dialog = within(await screen.findByRole("dialog", { name: "Class c1" }));
+      return { user, table, dialog };
+    }
+
+    const optionNames = (select: HTMLElement) =>
+      within(select)
+        .getAllByRole("option")
+        .map((option) => option.textContent);
+
+    it("opens a modal for the class with its date, each teacher and its open slots", async () => {
+      mockAssignApi([classWith("c1", 3, [teacherA])], [201, {}]);
+      renderSchedule();
+
+      expect(await screen.findByText("Click or tap a class to assign or reassign its teachers.")).toBeInTheDocument();
+
+      const { dialog } = await openDialog();
+
+      expect(dialog.getByText(formatLongDate("2026-12-06"))).toBeInTheDocument();
+      expect(dialog.getByText("Teacher A · Confirmed")).toBeInTheDocument();
+      expect(dialog.getByText("Needs 2 more teachers")).toBeInTheDocument();
+      // People already on the class aren't offered.
+      const reassign = await dialog.findByLabelText("Reassign Teacher A to");
+      expect(optionNames(reassign)).toEqual(["Choose a person", "Teacher B", "Leader C"]);
+      expect(optionNames(dialog.getByLabelText("Teacher to assign"))).toEqual([
+        "Choose a person",
+        "Teacher B",
+        "Leader C",
+      ]);
+    });
+
+    it("assigns a person to an open slot, and the grid and the modal show them without a reload", async () => {
+      const fetchMock = mockAssignApi(
+        [classWith("c1", 1, [])],
+        [201, { assignment: {} }],
+        [{ ...classWith("c1", 1, [teacherB]), coverage: "tentative" }],
+      );
+      renderSchedule();
+
+      const { user, table, dialog } = await openDialog();
+      await user.selectOptions(await dialog.findByLabelText("Teacher to assign"), "Teacher B");
+      await user.click(dialog.getByRole("button", { name: "Assign" }));
+
+      const message = `Assigned Teacher B to Class c1 on ${formatDate("2026-12-06")}.`;
+      expect(await within(table).findByText("Teacher B: Pending")).toBeInTheDocument();
+      expect(within(table).queryByText(/^Needs/)).not.toBeInTheDocument();
+      expect(dialog.getByText("Teacher B · Pending")).toBeInTheDocument();
+      expect(dialog.queryByLabelText("Teacher to assign")).not.toBeInTheDocument();
+      expect(dialog.getByRole("status")).toHaveTextContent(message);
+      expect(dialog.getByRole("heading", { name: "Class c1" })).toHaveFocus();
+      expect(loadingStatus()).toHaveTextContent(message);
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c1/assignments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ personId: "p2" }),
+      });
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/schedule", expect.objectContaining({ method: "GET" }));
+    });
+
+    it("reassigns a teacher to someone not already on the class", async () => {
+      const fetchMock = mockAssignApi(
+        [{ ...classWith("c1", 2, [teacherA, { ...teacherB, status: "confirmed" }]), coverage: "covered" }],
+        [200, { assignment: {} }],
+        [
+          classWith("c1", 2, [
+            { ...teacherB, status: "confirmed" },
+            { personId: "p3", personName: "Leader C", status: "pending" },
+          ]),
+        ],
+      );
+      renderSchedule();
+
+      const { user, table, dialog } = await openDialog();
+      const select = await dialog.findByLabelText("Reassign Teacher A to");
+      expect(optionNames(select)).toEqual(["Choose a person", "Leader C"]);
+      await user.selectOptions(select, "Leader C");
+      await user.click(dialog.getByRole("button", { name: "Reassign Teacher A" }));
+
+      expect(await within(table).findByText("Leader C: Pending")).toBeInTheDocument();
+      // The grid writes "Name: Status"; the modal, "Name · Status".
+      expect(within(table).queryByText(/^Teacher A:/)).not.toBeInTheDocument();
+      expect(dialog.getByRole("status")).toHaveTextContent(
+        `Replaced Teacher A with Leader C in Class c1 on ${formatDate("2026-12-06")}.`,
+      );
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c1/assignments/p1", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ personId: "p3" }),
+      });
+    });
+
+    it("shows the API's message in the modal, keeps the choice and doesn't reload", async () => {
+      const message = "That class already has all the teachers it needs. Replace one of them instead.";
+      const fetchMock = mockAssignApi([classWith("c1", 1, [])], [409, { error: message }]);
+      renderSchedule();
+
+      const { user, table, dialog } = await openDialog();
+      const select = await dialog.findByLabelText("Teacher to assign");
+      await user.selectOptions(select, "Teacher A");
+      await user.click(dialog.getByRole("button", { name: "Assign" }));
+
+      const alert = await dialog.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(select).toHaveAttribute("aria-describedby", alert.id);
+      expect(select).toHaveValue("p1");
+      // The grid's and the modal's.
+      expect(within(table).getAllByText("Needs 1 more teacher")).toHaveLength(2);
+      expect(loadingStatus()).toBeEmptyDOMElement();
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/classes/c1/assignments", expect.anything());
+    });
+
+    it("asks for a person before saving, without calling the API", async () => {
+      const fetchMock = mockAssignApi([classWith("c1", 1, [])], [201, {}]);
+      renderSchedule();
+
+      const { user, dialog } = await openDialog();
+      await dialog.findByLabelText("Teacher to assign");
+      await user.click(dialog.getByRole("button", { name: "Assign" }));
+
+      expect(dialog.getByRole("alert")).toHaveTextContent("Choose a person.");
+      expect(saves(fetchMock)).toHaveLength(0);
+    });
+
+    it("says so when everyone is already teaching the class", async () => {
+      const everyone = people.map(({ personId, name }) => ({ personId, personName: name, status: "pending" }));
+      mockAssignApi([classWith("c1", 3, everyone)], [200, {}]);
+      renderSchedule();
+
+      const { dialog } = await openDialog();
+
+      expect(await dialog.findByText("Everyone is already teaching this class.")).toBeInTheDocument();
+      expect(dialog.queryByRole("combobox")).not.toBeInTheDocument();
+    });
+
+    it("closes the modal on a click outside it", async () => {
+      mockAssignApi([classWith("c1", 1, [])], [201, {}]);
+      renderSchedule();
+
+      const { user, dialog } = await openDialog();
+      await user.click(dialog.getByText(formatLongDate("2026-12-06")));
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      // A click on the backdrop lands on the <dialog> element itself.
+      await user.click(screen.getByRole("dialog"));
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("closes the modal and puts focus back on its button", async () => {
+      mockAssignApi([classWith("c1", 1, [])], [201, {}]);
+      renderSchedule();
+
+      const { user, table, dialog } = await openDialog();
+      await dialog.findByLabelText("Teacher to assign");
+      await user.click(dialog.getByRole("button", { name: "Close" }));
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(within(table).getByRole("button", { name: editName })).toHaveFocus();
     });
   });
 });
