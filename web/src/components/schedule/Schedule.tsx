@@ -9,6 +9,7 @@ import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
 import { useSession, useSessionActions } from "../session/SessionHooks.ts";
 import AddClassForm from "./AddClassForm.tsx";
+import AddPersonForm from "./AddPersonForm.tsx";
 import EditTeachersDialog from "./EditTeachersDialog.tsx";
 
 interface Props {
@@ -116,6 +117,7 @@ export default function Schedule(props: Props) {
         classNames={[...new Set(schedule?.map((scheduled) => scheduled.name))].sort(byName)}
         onAdded={classAdded}
       />
+      <AddPersonForm />
     </main>
   );
 }

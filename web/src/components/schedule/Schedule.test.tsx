@@ -342,6 +342,116 @@ describe("Schedule", () => {
     });
   });
 
+  describe("adding a person", () => {
+    const newcomer = { personId: "p9", name: "Teacher Z", role: "teacher" };
+
+    // GET /api/people answers `before` until POST /api/people has answered
+    // 201, then includes the new person too.
+    function mockPeopleApi(post: [status: number, body: unknown]) {
+      const respond = (status: number, body: unknown) =>
+        ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) }) as Response;
+      let added = false;
+      const fetchMock = jest.fn<typeof fetch>((input, init) => {
+        if (input === "/api/people" && init?.method === "POST") {
+          added = post[0] === 201;
+          return Promise.resolve(respond(...post));
+        }
+        if (input === "/api/people") {
+          return Promise.resolve(respond(200, { people: added ? [newcomer] : [] }));
+        }
+        return Promise.resolve(respond(200, { schedule: [classWith("c1", 1, [])] }));
+      });
+      globalThis.fetch = fetchMock;
+      return fetchMock;
+    }
+
+    async function fillInForm(name: string, email: string) {
+      const user = userEvent.setup();
+      const form = within(await screen.findByRole("region", { name: "Add a person" }));
+      await user.type(form.getByLabelText("Name"), name);
+      if (email) {
+        await user.type(form.getByLabelText("Email (optional)"), email);
+      }
+      await user.click(form.getByRole("button", { name: "Add person" }));
+      return { user, form };
+    }
+
+    it("adds the person, clears the form, and they show up in the assign picker", async () => {
+      const fetchMock = mockPeopleApi([201, { person: newcomer }]);
+      renderSchedule();
+
+      const { user, form } = await fillInForm("Teacher Z", "z@example.com");
+
+      expect(await form.findByText("Added Teacher Z. They can now be assigned to a class.")).toBeInTheDocument();
+      expect(form.getByLabelText("Name")).toHaveValue("");
+      expect(form.getByLabelText("Email (optional)")).toHaveValue("");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith("/api/people", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ name: "Teacher Z", email: "z@example.com" }),
+      });
+
+      const table = await screen.findByRole("table", { name: "Schedule" });
+      await user.click(
+        within(table).getByRole("button", { name: `Edit teachers for Class c1 on ${formatLongDate("2026-12-06")}` }),
+      );
+      const dialog = within(await screen.findByRole("dialog", { name: "Class c1" }));
+      expect(await dialog.findByRole("option", { name: "Teacher Z" })).toBeInTheDocument();
+    });
+
+    it("ignores another click while the person saves, so nobody is added twice", async () => {
+      let answerPost: (response: Response) => void = () => {};
+      const fetchMock = jest.fn<typeof fetch>((input, init) =>
+        input === "/api/people" && init?.method === "POST"
+          ? new Promise<Response>((resolve) => (answerPost = resolve))
+          : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ schedule: [] }) } as Response),
+      );
+      globalThis.fetch = fetchMock;
+      renderSchedule();
+
+      const { user, form } = await fillInForm("Teacher Z", "");
+
+      const button = form.getByRole("button", { name: "Adding the person…" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      await user.click(button);
+      const posts = () => fetchMock.mock.calls.filter(([input, init]) => input === "/api/people" && init?.method === "POST");
+      expect(posts()).toHaveLength(1);
+
+      answerPost({ ok: true, status: 201, json: () => Promise.resolve({ person: newcomer }) } as Response);
+
+      expect(await form.findByRole("button", { name: "Add person" })).toHaveAttribute("aria-disabled", "false");
+    });
+
+    it("adds someone without an email", async () => {
+      const fetchMock = mockPeopleApi([201, { person: newcomer }]);
+      renderSchedule();
+
+      const { form } = await fillInForm("Teacher Z", "");
+
+      expect(await form.findByText(/^Added Teacher Z/)).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/people",
+        expect.objectContaining({ body: JSON.stringify({ name: "Teacher Z" }) }),
+      );
+    });
+
+    it("shows the API's message next to the form and keeps what was typed when the email is taken (409)", async () => {
+      const message = "Teacher B already has that email address.";
+      mockPeopleApi([409, { error: message }]);
+      renderSchedule();
+
+      const { form } = await fillInForm("Teacher Z", "b@example.com");
+
+      const alert = await form.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(form.getByLabelText("Email (optional)")).toHaveAttribute("aria-describedby", alert.id);
+      expect(form.getByLabelText("Name")).toHaveValue("Teacher Z");
+      expect(form.getByLabelText("Email (optional)")).toHaveValue("b@example.com");
+      expect(form.getByRole("status")).toBeEmptyDOMElement();
+    });
+  });
+
   describe("editing a class's teachers", () => {
     const people = [
       { personId: "p1", name: "Teacher A", role: "teacher" },

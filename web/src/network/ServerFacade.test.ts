@@ -393,6 +393,59 @@ describe("ServerFacade", () => {
     });
   });
 
+  describe("createPerson", () => {
+    const created = { personId: "p9", name: "Teacher Z", role: "teacher" };
+
+    it("posts the name and email with the token and returns the person the API saved", async () => {
+      const fetchMock = mockFetch(201, { person: { ...created, email: "z@example.com" } });
+
+      await expect(facade.createPerson("token-123", "Teacher Z", "z@example.com")).resolves.toEqual(created);
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/people", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ name: "Teacher Z", email: "z@example.com" }),
+      });
+    });
+
+    it("sends no email for someone without one", async () => {
+      const fetchMock = mockFetch(201, { person: created });
+
+      await facade.createPerson("token-123", "Teacher Z");
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/people",
+        expect.objectContaining({ body: JSON.stringify({ name: "Teacher Z" }) }),
+      );
+    });
+
+    it("throws the API's message when someone already has the email", async () => {
+      mockFetch(409, { error: "Teacher B already has that email address." });
+
+      const error = await facade.createPerson("token-123", "Teacher Z", "b@example.com").catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).not.toBeInstanceOf(UnauthorizedError);
+      expect(error).toHaveProperty("message", "Teacher B already has that email address.");
+    });
+
+    it.each([
+      ["has no person field", {}],
+      ["has a person without an ID", { person: { ...created, personId: "" } }],
+      ["has a person with an unknown role", { person: { ...created, role: "bishop" } }],
+    ])("throws the generic message when the response %s", async (_, body) => {
+      mockFetch(201, body);
+
+      await expect(facade.createPerson("token-123", "Teacher Z")).rejects.toThrow(new ApiError(GENERIC_ERROR_MESSAGE));
+    });
+
+    it("throws UnauthorizedError when the API rejects the token", async () => {
+      mockFetch(401, { error: "You're not signed in." });
+
+      await expect(facade.createPerson("token-123", "Teacher Z")).rejects.toThrow(UnauthorizedError);
+    });
+  });
+
   describe("assignTeacher", () => {
     it("posts the person to the class's assignments with the token", async () => {
       const fetchMock = mockFetch(201, { assignment: {} });

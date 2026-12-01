@@ -13,4 +13,10 @@ export class UserService {
   public async listPeople(token: string): Promise<Person[]> {
     return this.serverFacade.listPeople(token);
   }
+
+  // Adds a teacher who has no account, with an email or without one. Leaders
+  // and admins only.
+  public async createPerson(token: string, name: string, email?: string): Promise<Person> {
+    return this.serverFacade.createPerson(token, name, email);
+  }
 }
