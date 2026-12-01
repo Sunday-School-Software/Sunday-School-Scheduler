@@ -7,6 +7,7 @@ import {
   PutItemCommand,
   QueryCommand,
   ResourceNotFoundException,
+  UpdateItemCommand,
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
 import { mockClient } from "aws-sdk-client-mock";
@@ -272,6 +273,7 @@ describe("linkAccount", () => {
   };
 
   beforeEach(() => {
+    mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [] });
     mockDb.on(PutItemCommand).resolves({});
   });
 
@@ -334,6 +336,132 @@ describe("linkAccount", () => {
     await expect(users.linkAccount(NEW_USER_ID, account)).rejects.toThrow(
       `PERSON#${NEW_USER_ID} exists but isn't linked to user_id ${NEW_USER_ID}.`,
     );
+  });
+
+  describe("when a leader already added the email", () => {
+    const added = (userId?: string): Record<string, AttributeValue> => ({
+      pk: { S: "PERSON#added" },
+      sk: { S: "PERSON" },
+      person_id: { S: "added" },
+      name: { S: "Teacher C (added)" },
+      role: { S: "teacher" },
+      email: { S: "teacher.c@example.com" },
+      ...(userId && { user_id: { S: userId } }),
+    });
+    const conditionFailed = new ConditionalCheckFailedException({
+      message: "The conditional request failed",
+      $metadata: {},
+    });
+
+    it("links the account to that Person instead of making a new one", async () => {
+      mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [added()] });
+      mockDb.on(UpdateItemCommand).resolves({ Attributes: added(NEW_USER_ID) });
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).resolves.toEqual({
+        personId: "added",
+        name: "Teacher C (added)",
+        role: "teacher",
+        email: "teacher.c@example.com",
+        userId: NEW_USER_ID,
+      });
+      expect(mockDb.commandCalls(QueryCommand)[0]?.args[0].input).toMatchObject({
+        IndexName: "ByEmail",
+        ExpressionAttributeValues: { ":email": { S: "teacher.c@example.com" } },
+      });
+      expect(mockDb.commandCalls(UpdateItemCommand)[0]?.args[0].input).toEqual({
+        TableName: "test-table",
+        Key: { pk: { S: "PERSON#added" }, sk: { S: "PERSON" } },
+        UpdateExpression: "SET user_id = :user_id",
+        ConditionExpression: "attribute_exists(pk) AND attribute_not_exists(user_id)",
+        ExpressionAttributeValues: { ":user_id": { S: NEW_USER_ID } },
+        ReturnValues: "ALL_NEW",
+      });
+      expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+    });
+
+    it("never relinks a Person that already has another account", async () => {
+      mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [added("someone-else")] });
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).resolves.toEqual(newPerson);
+      expect(mockDb.commandCalls(UpdateItemCommand)).toHaveLength(0);
+      expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(1);
+    });
+
+    it("returns this account's own Person when ByEmail already shows it", async () => {
+      mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [added(NEW_USER_ID)] });
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).resolves.toMatchObject({
+        personId: "added",
+        userId: NEW_USER_ID,
+      });
+      expect(mockDb.commandCalls(UpdateItemCommand)).toHaveLength(0);
+      expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+    });
+
+    it("returns the linked Person when a request for the same account links it first", async () => {
+      mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [added()] });
+      mockDb.on(UpdateItemCommand).rejects(conditionFailed);
+      mockDb.on(GetItemCommand).resolves({ Item: added(NEW_USER_ID) });
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).resolves.toMatchObject({
+        personId: "added",
+        userId: NEW_USER_ID,
+      });
+      expect(mockDb.commandCalls(GetItemCommand)[0]?.args[0].input).toEqual({
+        TableName: "test-table",
+        Key: { pk: { S: "PERSON#added" }, sk: { S: "PERSON" } },
+        ConsistentRead: true,
+      });
+      expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+    });
+
+    it("makes a new teacher when another account links the Person first", async () => {
+      mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [added()] });
+      mockDb.on(UpdateItemCommand).rejects(conditionFailed);
+      mockDb.on(GetItemCommand).resolves({ Item: added("someone-else") });
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).resolves.toEqual(newPerson);
+    });
+
+    it("links the unlinked Person when ByEmail also has one with another account", async () => {
+      const other = { ...added("someone-else"), pk: { S: "PERSON#other" }, person_id: { S: "other" } };
+      mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [other, added()] });
+      mockDb.on(UpdateItemCommand).resolves({ Attributes: added(NEW_USER_ID) });
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).resolves.toMatchObject({ personId: "added" });
+      expect(mockDb.commandCalls(UpdateItemCommand)[0]?.args[0].input.Key).toEqual({
+        pk: { S: "PERSON#added" },
+        sk: { S: "PERSON" },
+      });
+    });
+
+    it("throws DatabaseUnavailableError when the ByEmail query fails", async () => {
+      mockDb
+        .on(QueryCommand, { IndexName: "ByEmail" })
+        .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).rejects.toBeInstanceOf(DatabaseUnavailableError);
+      expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+    });
+
+    it("throws DatabaseUnavailableError when reading the Person after a failed link fails", async () => {
+      mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [added()] });
+      mockDb.on(UpdateItemCommand).rejects(conditionFailed);
+      mockDb.on(GetItemCommand).rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).rejects.toBeInstanceOf(DatabaseUnavailableError);
+      expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+    });
+
+    it("throws DatabaseUnavailableError when the update fails", async () => {
+      mockDb.on(QueryCommand, { IndexName: "ByEmail" }).resolves({ Items: [added()] });
+      mockDb
+        .on(UpdateItemCommand)
+        .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+      await expect(users.linkAccount(NEW_USER_ID, account)).rejects.toBeInstanceOf(DatabaseUnavailableError);
+      expect(mockDb.commandCalls(PutItemCommand)).toHaveLength(0);
+    });
   });
 
   it("throws DatabaseUnavailableError when DynamoDB fails", async () => {
