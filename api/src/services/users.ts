@@ -33,6 +33,8 @@ export interface UserService {
   linkAccount(userId: string, account: { email: string; name: string }): Promise<Person>;
   // Every leader, sorted by name, including any without an email.
   listLeaders(): Promise<Person[]>;
+  // Everyone, whatever their role, sorted by name.
+  listPeople(): Promise<Person[]>;
 }
 
 function isRole(value: unknown): value is Role {
@@ -69,10 +71,43 @@ function personItem(person: Person): Record<string, AttributeValue> {
   };
 }
 
+// Sorts names the way people read them, as the Class Service does.
+const byName = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" }).compare;
+
 // The User Service from design §4. Routes call this instead of DynamoDB.
 // The table name is read on each call, like the Auth Service's settings, so the
 // API still starts before the table is set up.
 export function createUserService(client: DynamoDBClient, env: Env = process.env): UserService {
+  // The Persons in GSI1's PEOPLE partition whose sort key starts with
+  // `prefix`, or all of them, in sort key order.
+  async function queryPeople(prefix?: string): Promise<Person[]> {
+    const items: Record<string, AttributeValue>[] = [];
+    try {
+      const pages = paginateQuery(
+        { client },
+        {
+          TableName: tableNameFrom(env),
+          IndexName: "GSI1",
+          ...(prefix
+            ? {
+                KeyConditionExpression: "gsi1pk = :pk AND begins_with(gsi1sk, :role)",
+                ExpressionAttributeValues: { ":pk": { S: "PEOPLE" }, ":role": { S: prefix } },
+              }
+            : {
+                KeyConditionExpression: "gsi1pk = :pk",
+                ExpressionAttributeValues: { ":pk": { S: "PEOPLE" } },
+              }),
+        },
+      );
+      for await (const page of pages) {
+        items.push(...(page.Items ?? []));
+      }
+    } catch (err) {
+      throw databaseError(err, env);
+    }
+    return items.map(personFrom);
+  }
+
   return {
     // Access pattern 1 in docs/data-model.md.
     async findByUserId(userId) {
@@ -149,25 +184,14 @@ export function createUserService(client: DynamoDBClient, env: Env = process.env
 
     // Access pattern 8 in docs/data-model.md.
     async listLeaders() {
-      const items: Record<string, AttributeValue>[] = [];
-      try {
-        const pages = paginateQuery(
-          { client },
-          {
-            TableName: tableNameFrom(env),
-            IndexName: "GSI1",
-            KeyConditionExpression: "gsi1pk = :pk AND begins_with(gsi1sk, :role)",
-            // gsi1sk is <role>#<name>#<person_id>, so this is the leaders, by name.
-            ExpressionAttributeValues: { ":pk": { S: "PEOPLE" }, ":role": { S: "leader#" } },
-          },
-        );
-        for await (const page of pages) {
-          items.push(...(page.Items ?? []));
-        }
-      } catch (err) {
-        throw databaseError(err, env);
-      }
-      return items.map(personFrom);
+      // gsi1sk is <role>#<name>#<person_id>, so this is the leaders, by name.
+      return queryPeople("leader#");
+    },
+
+    // Access pattern 7 in docs/data-model.md. GSI1 sorts by role first, so
+    // this sorts by name again for one list a leader can scan.
+    async listPeople() {
+      return (await queryPeople()).sort((a, b) => byName(a.name, b.name));
     },
   };
 }

@@ -272,3 +272,59 @@ describe("listLeaders", () => {
     await expect(users.listLeaders()).rejects.toBeInstanceOf(DatabaseUnavailableError);
   });
 });
+
+describe("listPeople", () => {
+  const item = (personId: string, name: string, role: string): Record<string, AttributeValue> => ({
+    pk: { S: `PERSON#${personId}` },
+    sk: { S: "PERSON" },
+    gsi1pk: { S: "PEOPLE" },
+    gsi1sk: { S: `${role}#${name}#${personId}` },
+    person_id: { S: personId },
+    name: { S: name },
+    role: { S: role },
+  });
+
+  it("returns everyone in GSI1's PEOPLE partition, sorted by name rather than role", async () => {
+    // In GSI1's order: by role, then name.
+    mockDb.on(QueryCommand).resolves({
+      Items: [item("p1", "Zed Leader", "leader"), item("p2", "Teacher 10", "teacher"), item("p3", "teacher 9", "teacher")],
+    });
+
+    const people = await users.listPeople();
+
+    expect(people.map((person) => person.name)).toEqual(["teacher 9", "Teacher 10", "Zed Leader"]);
+    expect(people[2]).toEqual({ personId: "p1", name: "Zed Leader", role: "leader" });
+    expect(mockDb.commandCalls(QueryCommand)[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      IndexName: "GSI1",
+      KeyConditionExpression: "gsi1pk = :pk",
+      ExpressionAttributeValues: { ":pk": { S: "PEOPLE" } },
+    });
+  });
+
+  it("reads every page", async () => {
+    mockDb
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [item("p1", "Leader One", "leader")], LastEvaluatedKey: { pk: { S: "PERSON#p1" } } })
+      .resolvesOnce({ Items: [item("p2", "Admin One", "admin")] });
+
+    const people = await users.listPeople();
+
+    expect(people.map((person) => person.personId)).toEqual(["p2", "p1"]);
+    expect(mockDb.commandCalls(QueryCommand)).toHaveLength(2);
+  });
+
+  it("returns an empty list when there's nobody", async () => {
+    mockDb.on(QueryCommand).resolves({ Items: [] });
+
+    await expect(users.listPeople()).resolves.toEqual([]);
+  });
+
+  it("throws DatabaseUnavailableError when DynamoDB fails", async () => {
+    mockDb
+      .on(QueryCommand)
+      .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    await expect(users.listPeople()).rejects.toBeInstanceOf(DatabaseUnavailableError);
+  });
+});

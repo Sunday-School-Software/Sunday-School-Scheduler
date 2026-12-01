@@ -6,6 +6,7 @@ import { requireCaller } from "./routes/caller.js";
 import { bodyErrorHandler } from "./routes/errors.js";
 import { healthRouter } from "./routes/health.js";
 import { meRouter } from "./routes/me.js";
+import { peopleRouter } from "./routes/people.js";
 import { scheduleRouter } from "./routes/schedule.js";
 import type { AuthService } from "./services/auth.js";
 import type { ClassService } from "./services/classes.js";
@@ -36,6 +37,7 @@ export function createApp(services: Services, env: Record<string, string | undef
   app.use("/api/assignments", assignmentsRouter(services, env));
   app.use("/api/schedule", scheduleRouter(services.classes));
   app.use("/api/classes", classesRouter(services.classes));
+  app.use("/api/people", peopleRouter(services.users));
 
   app.use(bodyErrorHandler);
 

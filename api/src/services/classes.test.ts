@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it } from "@jest/globals";
 import {
   ConditionalCheckFailedException,
   DynamoDBClient,
+  GetItemCommand,
   InternalServerError,
   PutItemCommand,
   QueryCommand,
   ResourceNotFoundException,
+  TransactionCanceledException,
+  TransactWriteItemsCommand,
   UpdateItemCommand,
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
@@ -13,6 +16,7 @@ import { mockClient } from "aws-sdk-client-mock";
 import { DatabaseUnavailableError } from "../db/client.js";
 import { SEED_TEACHERS, seedItems } from "../db/seed.js";
 import {
+  AssignmentError,
   coverageOf,
   createClassService,
   DuplicateClassError,
@@ -580,5 +584,368 @@ describe("sameClassName", () => {
     ["Gospel Doctrine", "GospelDoctrine", false],
   ])("compares %j and %j as %s", (a, b, same) => {
     expect(sameClassName(a, b)).toBe(same);
+  });
+});
+
+// A transaction that DynamoDB cancelled, with one reason code per item.
+const cancelled = (...codes: string[]) =>
+  new TransactionCanceledException({
+    message: "Transaction cancelled",
+    $metadata: {},
+    CancellationReasons: codes.map((Code) => ({ Code })),
+  });
+
+// The AssignmentError a promise rejected with, or fails the test.
+async function assignmentErrorOf(promise: Promise<unknown>): Promise<AssignmentError> {
+  const err = await promise.catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(AssignmentError);
+  return err as AssignmentError;
+}
+
+const personItemFor = (personId: string, name: string): Record<string, AttributeValue> => ({
+  pk: { S: `PERSON#${personId}` },
+  sk: { S: "PERSON" },
+  person_id: { S: personId },
+  name: { S: name },
+  role: { S: "teacher" },
+});
+
+// The new assignment item assign() and reassign() put for Teacher C.
+const newAssignmentItem = (classId: string, date: string, className: string) => ({
+  pk: { S: `CLASS#${classId}` },
+  sk: { S: "ASSIGN#p3" },
+  gsi1pk: { S: "PERSON#p3" },
+  gsi1sk: { S: `${date}#${classId}` },
+  gsi2pk: { S: "SCHEDULE" },
+  gsi2sk: { S: `${date}#${classId}#p3` },
+  class_id: { S: classId },
+  person_id: { S: "p3" },
+  status: { S: "pending" },
+  updated_at: { S: expect.any(String) },
+  class_name: { S: className },
+  date: { S: date },
+  person_name: { S: "Teacher C" },
+});
+
+const transactions = () => mockDb.commandCalls(TransactWriteItemsCommand);
+
+describe("assign", () => {
+  beforeEach(() => {
+    // Youth Sunday School needs 2 teachers and has Teacher A.
+    mockDb.on(QueryCommand).resolves({
+      Items: [
+        classItem("c1", "Youth Sunday School", "2026-11-22", 2),
+        assignItem("c1", "2026-11-22", "p1", "Teacher A", "confirmed"),
+      ],
+    });
+    mockDb.on(GetItemCommand).resolves({ Item: personItemFor("p3", "Teacher C") });
+    mockDb.on(TransactWriteItemsCommand).resolves({});
+  });
+
+  it("reads the class and the person consistently, then writes the assignment in one transaction", async () => {
+    await expect(classes.assign("c1", "p3")).resolves.toEqual({
+      classId: "c1",
+      personId: "p3",
+      personName: "Teacher C",
+      status: "pending",
+    });
+
+    expect(mockDb.commandCalls(QueryCommand)[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      KeyConditionExpression: "pk = :pk",
+      ExpressionAttributeValues: { ":pk": { S: "CLASS#c1" } },
+      ConsistentRead: true,
+    });
+    expect(mockDb.commandCalls(GetItemCommand)[0]?.args[0].input).toEqual({
+      TableName: "test-table",
+      Key: { pk: { S: "PERSON#p3" }, sk: { S: "PERSON" } },
+      ConsistentRead: true,
+    });
+    expect(transactions()).toHaveLength(1);
+    expect(transactions()[0]?.args[0].input).toEqual({
+      TransactItems: [
+        {
+          ConditionCheck: {
+            TableName: "test-table",
+            Key: { pk: { S: "CLASS#c1" }, sk: { S: "CLASS" } },
+            ConditionExpression: "attribute_exists(pk)",
+          },
+        },
+        {
+          ConditionCheck: {
+            TableName: "test-table",
+            Key: { pk: { S: "PERSON#p3" }, sk: { S: "PERSON" } },
+            ConditionExpression: "attribute_exists(pk)",
+          },
+        },
+        {
+          Put: {
+            TableName: "test-table",
+            Item: newAssignmentItem("c1", "2026-11-22", "Youth Sunday School"),
+            ConditionExpression: "attribute_not_exists(pk)",
+          },
+        },
+      ],
+    });
+  });
+
+  it("writes an assignment that listAssignments() and listSchedule() can read", async () => {
+    await classes.assign("c1", "p3");
+    const item = transactions()[0]?.args[0].input.TransactItems?.[2]?.Put?.Item as Record<string, AttributeValue>;
+
+    mockDb.on(QueryCommand).resolves({ Items: [item] });
+    await expect(classes.listAssignments("p3", window)).resolves.toEqual([
+      { classId: "c1", className: "Youth Sunday School", date: "2026-11-22", status: "pending" },
+    ]);
+    mockDb.on(QueryCommand).resolves({ Items: [classItem("c1", "Youth Sunday School", "2026-11-22", 2), item] });
+    await expect(classes.listSchedule(window)).resolves.toEqual([
+      expect.objectContaining({ teachers: [{ personId: "p3", personName: "Teacher C", status: "pending" }] }),
+    ]);
+  });
+
+  it("reads every page of the class's assignments", async () => {
+    mockDb
+      .on(QueryCommand)
+      .resolvesOnce({
+        Items: [classItem("c1", "Youth Sunday School", "2026-11-22", 2)],
+        LastEvaluatedKey: { pk: { S: "CLASS#c1" }, sk: { S: "CLASS" } },
+      })
+      .resolves({
+        Items: [
+          assignItem("c1", "2026-11-22", "p1", "Teacher A", "confirmed"),
+          assignItem("c1", "2026-11-22", "p2", "Teacher B", "pending"),
+        ],
+      });
+
+    expect((await assignmentErrorOf(classes.assign("c1", "p3"))).problem).toBe("full");
+    expect(mockDb.commandCalls(QueryCommand)).toHaveLength(2);
+  });
+
+  it("throws 'no class', without writing, when the class doesn't exist", async () => {
+    mockDb.on(QueryCommand).resolves({ Items: [] });
+
+    const err = await assignmentErrorOf(classes.assign("c1", "p3"));
+
+    expect(err.problem).toBe("no class");
+    expect(err.message).toBe("That class doesn't exist.");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("throws 'no person', without writing, when the person doesn't exist", async () => {
+    mockDb.on(GetItemCommand).resolves({});
+
+    const err = await assignmentErrorOf(classes.assign("c1", "p3"));
+
+    expect(err.problem).toBe("no person");
+    expect(err.message).toBe("That person doesn't exist.");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("throws 'already assigned', without writing, when the person is already assigned to the class", async () => {
+    mockDb.on(GetItemCommand).resolves({ Item: personItemFor("p1", "Teacher A") });
+
+    const err = await assignmentErrorOf(classes.assign("c1", "p1"));
+
+    expect(err.problem).toBe("already assigned");
+    expect(err.message).toBe("Teacher A is already assigned to that class.");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("says 'already assigned' rather than 'full' when both are true", async () => {
+    mockDb.on(QueryCommand).resolves({
+      Items: [
+        classItem("c1", "Gospel Doctrine", "2026-11-22", 1),
+        assignItem("c1", "2026-11-22", "p1", "Teacher A", "pending"),
+      ],
+    });
+    mockDb.on(GetItemCommand).resolves({ Item: personItemFor("p1", "Teacher A") });
+
+    expect((await assignmentErrorOf(classes.assign("c1", "p1"))).problem).toBe("already assigned");
+  });
+
+  it.each<[string, Status]>([
+    ["confirmed", "confirmed"],
+    ["who asked for a substitute", "substitute requested"],
+  ])("throws 'full', without writing, when every slot has a teacher, even one %s", async (_name, status) => {
+    mockDb.on(QueryCommand).resolves({
+      Items: [
+        classItem("c1", "Gospel Doctrine", "2026-11-22", 1),
+        assignItem("c1", "2026-11-22", "p1", "Teacher A", status),
+      ],
+    });
+
+    const err = await assignmentErrorOf(classes.assign("c1", "p3"));
+
+    expect(err.problem).toBe("full");
+    expect(err.message).toBe("That class already has all the teachers it needs. Replace one of them instead.");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it.each([
+    ["no class", ["ConditionalCheckFailed", "None", "None"]],
+    ["no person", ["None", "ConditionalCheckFailed", "None"]],
+    ["already assigned", ["None", "None", "ConditionalCheckFailed"]],
+  ])("throws '%s' when that changed between the reads and the write", async (problem, codes) => {
+    mockDb.on(TransactWriteItemsCommand).rejects(cancelled(...codes));
+
+    expect((await assignmentErrorOf(classes.assign("c1", "p3"))).problem).toBe(problem);
+  });
+
+  it("throws DatabaseUnavailableError when another transaction was writing the same item", async () => {
+    mockDb.on(TransactWriteItemsCommand).rejects(cancelled("None", "None", "TransactionConflict"));
+
+    await expect(classes.assign("c1", "p3")).rejects.toBeInstanceOf(DatabaseUnavailableError);
+  });
+
+  it("throws DatabaseUnavailableError when DynamoDB fails", async () => {
+    mockDb.on(TransactWriteItemsCommand).rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    const err = await classes.assign("c1", "p3").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DatabaseUnavailableError);
+    expect(err).toHaveProperty("message", "DynamoDB is down.");
+  });
+
+  it("throws DatabaseUnavailableError, without writing, when the read fails", async () => {
+    mockDb.on(QueryCommand).rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    await expect(classes.assign("c1", "p3")).rejects.toBeInstanceOf(DatabaseUnavailableError);
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("throws a plain Error for a Person item without a name", async () => {
+    mockDb.on(GetItemCommand).resolves({ Item: { pk: { S: "PERSON#p3" }, sk: { S: "PERSON" } } });
+
+    const err = await classes.assign("c1", "p3").catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(AssignmentError);
+    expect(err).toHaveProperty("message", "The Person item PERSON#p3 needs a name.");
+    expect(transactions()).toHaveLength(0);
+  });
+});
+
+describe("reassign", () => {
+  beforeEach(() => {
+    // Gospel Doctrine needs 1 teacher and has Teacher A, who asked for a substitute.
+    mockDb.on(QueryCommand).resolves({
+      Items: [
+        classItem("c1", "Gospel Doctrine", "2026-11-29", 1),
+        assignItem("c1", "2026-11-29", "p1", "Teacher A", "substitute requested"),
+      ],
+    });
+    mockDb.on(GetItemCommand).resolves({ Item: personItemFor("p3", "Teacher C") });
+    mockDb.on(TransactWriteItemsCommand).resolves({});
+  });
+
+  it("deletes the old assignment and puts the new one in one transaction, even on a full class", async () => {
+    await expect(classes.reassign("c1", "p1", "p3")).resolves.toEqual({
+      classId: "c1",
+      personId: "p3",
+      personName: "Teacher C",
+      status: "pending",
+    });
+
+    expect(mockDb.commandCalls(QueryCommand)[0]?.args[0].input).toMatchObject({
+      KeyConditionExpression: "pk = :pk",
+      ExpressionAttributeValues: { ":pk": { S: "CLASS#c1" } },
+      ConsistentRead: true,
+    });
+    expect(transactions()).toHaveLength(1);
+    expect(transactions()[0]?.args[0].input).toEqual({
+      TransactItems: [
+        {
+          Delete: {
+            TableName: "test-table",
+            Key: { pk: { S: "CLASS#c1" }, sk: { S: "ASSIGN#p1" } },
+            ConditionExpression: "attribute_exists(pk)",
+          },
+        },
+        {
+          ConditionCheck: {
+            TableName: "test-table",
+            Key: { pk: { S: "PERSON#p3" }, sk: { S: "PERSON" } },
+            ConditionExpression: "attribute_exists(pk)",
+          },
+        },
+        {
+          Put: {
+            TableName: "test-table",
+            Item: newAssignmentItem("c1", "2026-11-29", "Gospel Doctrine"),
+            ConditionExpression: "attribute_not_exists(pk)",
+          },
+        },
+      ],
+    });
+  });
+
+  it("throws 'no class', without writing, when the class doesn't exist", async () => {
+    mockDb.on(QueryCommand).resolves({ Items: [] });
+
+    expect((await assignmentErrorOf(classes.reassign("c1", "p1", "p3"))).problem).toBe("no class");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("throws 'not assigned', without writing, when the old teacher isn't assigned to the class", async () => {
+    const err = await assignmentErrorOf(classes.reassign("c1", "p2", "p3"));
+
+    expect(err.problem).toBe("not assigned");
+    expect(err.message).toBe("That person isn't assigned to that class.");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("throws 'already assigned', without writing, when the new teacher is already assigned", async () => {
+    mockDb.on(QueryCommand).resolves({
+      Items: [
+        classItem("c1", "Gospel Doctrine", "2026-11-29", 2),
+        assignItem("c1", "2026-11-29", "p1", "Teacher A", "pending"),
+        assignItem("c1", "2026-11-29", "p2", "Teacher B", "pending"),
+      ],
+    });
+
+    const err = await assignmentErrorOf(classes.reassign("c1", "p1", "p2"));
+
+    expect(err.problem).toBe("already assigned");
+    expect(err.message).toBe("Teacher B is already assigned to that class.");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("throws 'already assigned', without writing, when replacing a teacher with themselves", async () => {
+    const err = await assignmentErrorOf(classes.reassign("c1", "p1", "p1"));
+
+    expect(err.problem).toBe("already assigned");
+    expect(err.message).toBe("Teacher A is already assigned to that class.");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("throws 'no person', without writing, when the new teacher doesn't exist", async () => {
+    mockDb.on(GetItemCommand).resolves({});
+
+    expect((await assignmentErrorOf(classes.reassign("c1", "p1", "p3"))).problem).toBe("no person");
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it.each([
+    ["not assigned", ["ConditionalCheckFailed", "None", "None"]],
+    ["no person", ["None", "ConditionalCheckFailed", "None"]],
+    ["already assigned", ["None", "None", "ConditionalCheckFailed"]],
+  ])("throws '%s' when that changed between the reads and the write", async (problem, codes) => {
+    mockDb.on(TransactWriteItemsCommand).rejects(cancelled(...codes));
+
+    expect((await assignmentErrorOf(classes.reassign("c1", "p1", "p3"))).problem).toBe(problem);
+  });
+
+  it("throws DatabaseUnavailableError when DynamoDB fails", async () => {
+    mockDb.on(TransactWriteItemsCommand).rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    await expect(classes.reassign("c1", "p1", "p3")).rejects.toBeInstanceOf(DatabaseUnavailableError);
+  });
+
+  it("throws a plain Error when the table doesn't exist, since retrying won't help", async () => {
+    mockDb
+      .on(TransactWriteItemsCommand)
+      .rejects(new ResourceNotFoundException({ message: "Requested resource not found", $metadata: {} }));
+
+    const err = await classes.reassign("c1", "p1", "p3").catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(DatabaseUnavailableError);
+    expect(err).not.toBeInstanceOf(AssignmentError);
+    expect(err).toHaveProperty("message", "Requested resource not found");
   });
 });

@@ -2,10 +2,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from "@j
 import { CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
 import {
   DynamoDBClient,
+  GetItemCommand,
   InternalServerError,
   PutItemCommand,
   QueryCommand,
   ResourceNotFoundException,
+  TransactionCanceledException,
+  TransactWriteItemsCommand,
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
 import { SESv2Client } from "@aws-sdk/client-sesv2";
@@ -225,5 +228,259 @@ describe("POST /api/classes", () => {
     expect(res.status).toBe(500);
     expect(res.body).toEqual(somethingWentWrong);
     expect(logged()).toEqual(["Creating a class failed: Requested resource not found"]);
+  });
+});
+
+// Gospel Doctrine on Jan 10, 2027, as the table stores it, needing
+// `numTeachers` and with Teacher A assigned.
+const classWithTeacherA = (numTeachers: number): Record<string, AttributeValue>[] => [
+  {
+    pk: { S: "CLASS#c1" },
+    sk: { S: "CLASS" },
+    class_id: { S: "c1" },
+    name: { S: "Gospel Doctrine" },
+    date: { S: "2027-01-10" },
+    num_teachers: { N: String(numTeachers) },
+  },
+  {
+    pk: { S: "CLASS#c1" },
+    sk: { S: "ASSIGN#p1" },
+    class_id: { S: "c1" },
+    person_id: { S: "p1" },
+    person_name: { S: "Teacher A" },
+    status: { S: "confirmed" },
+  },
+];
+
+const personB = { pk: { S: "PERSON#p2" }, sk: { S: "PERSON" }, name: { S: "Teacher B" }, role: { S: "teacher" } };
+
+const transactions = () => mockDb.commandCalls(TransactWriteItemsCommand);
+
+const classQuery = { KeyConditionExpression: "pk = :pk" };
+
+describe("POST /api/classes/:classId/assignments", () => {
+  const assign = (body: unknown, classId = "c1") =>
+    request(app)
+      .post(`/api/classes/${classId}/assignments`)
+      .set("Authorization", `Bearer ${token}`)
+      .send(body as object);
+
+  beforeEach(() => {
+    mockDb.on(QueryCommand, classQuery).resolves({ Items: classWithTeacherA(2) });
+    mockDb.on(GetItemCommand).resolves({ Item: personB });
+    mockDb.on(TransactWriteItemsCommand).resolves({});
+  });
+
+  it("assigns the person as pending and returns the assignment with 201", async () => {
+    const res = await assign({ personId: "p2" });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({
+      assignment: { classId: "c1", personId: "p2", personName: "Teacher B", status: "pending" },
+    });
+    expect(transactions()).toHaveLength(1);
+  });
+
+  it("lets an admin assign a teacher", async () => {
+    mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [callerItem("admin")] });
+
+    expect((await assign({ personId: "p2" })).status).toBe(201);
+  });
+
+  it("returns 403 to a teacher without reading or writing the class", async () => {
+    mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [callerItem("teacher")] });
+
+    const res = await assign({ personId: "p2" });
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "Only leaders can do that." });
+    expect(mockDb.commandCalls(QueryCommand, classQuery)).toHaveLength(0);
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it.each([
+    ["no body", undefined],
+    ["no personId", {}],
+    ["an empty personId", { personId: "" }],
+    ["a personId that isn't a string", { personId: 2 }],
+  ])("returns 400 for %s, without writing", async (_name, body) => {
+    const res = await assign(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Choose a person to assign." });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 404 when the class doesn't exist", async () => {
+    mockDb.on(QueryCommand, classQuery).resolves({ Items: [] });
+
+    const res = await assign({ personId: "p2" });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "That class doesn't exist." });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 404 when the person doesn't exist", async () => {
+    mockDb.on(GetItemCommand).resolves({});
+
+    const res = await assign({ personId: "p2" });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "That person doesn't exist." });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 409 when the class already has all its teachers", async () => {
+    mockDb.on(QueryCommand, classQuery).resolves({ Items: classWithTeacherA(1) });
+
+    const res = await assign({ personId: "p2" });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({
+      error: "That class already has all the teachers it needs. Replace one of them instead.",
+    });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 409 when the person is already assigned to the class", async () => {
+    mockDb.on(GetItemCommand).resolves({ Item: { ...personB, name: { S: "Teacher A" } } });
+
+    const res = await assign({ personId: "p1" });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: "Teacher A is already assigned to that class." });
+    expect(transactions()).toHaveLength(0);
+    expect(logged()).toEqual([]);
+  });
+
+  it("returns 409 when someone assigned the person between the read and the write", async () => {
+    mockDb.on(TransactWriteItemsCommand).rejects(
+      new TransactionCanceledException({
+        message: "Transaction cancelled",
+        $metadata: {},
+        CancellationReasons: [{ Code: "None" }, { Code: "None" }, { Code: "ConditionalCheckFailed" }],
+      }),
+    );
+
+    const res = await assign({ personId: "p2" });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: "Teacher B is already assigned to that class." });
+  });
+
+  it("returns 503 and logs the reason when DynamoDB is down", async () => {
+    mockDb
+      .on(TransactWriteItemsCommand)
+      .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    const res = await assign({ personId: "p2" });
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual(somethingWentWrong);
+    expect(logged()).toEqual(["Assigning a teacher failed: DynamoDB is down."]);
+  });
+
+  it("returns a generic 500 for a DynamoDB error that retrying won't fix", async () => {
+    mockDb
+      .on(QueryCommand, classQuery)
+      .rejects(new ResourceNotFoundException({ message: "Requested resource not found", $metadata: {} }));
+
+    const res = await assign({ personId: "p2" });
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual(somethingWentWrong);
+    expect(logged()).toEqual(["Assigning a teacher failed: Requested resource not found"]);
+  });
+});
+
+describe("PUT /api/classes/:classId/assignments/:personId", () => {
+  const reassign = (body: unknown, from = "p1") =>
+    request(app)
+      .put(`/api/classes/c1/assignments/${from}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send(body as object);
+
+  beforeEach(() => {
+    mockDb.on(QueryCommand, classQuery).resolves({ Items: classWithTeacherA(1) });
+    mockDb.on(GetItemCommand).resolves({ Item: personB });
+    mockDb.on(TransactWriteItemsCommand).resolves({});
+  });
+
+  it("replaces the teacher, even on a full class, and returns the new pending assignment", async () => {
+    const res = await reassign({ personId: "p2" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      assignment: { classId: "c1", personId: "p2", personName: "Teacher B", status: "pending" },
+    });
+    const writes = transactions()[0]?.args[0].input.TransactItems;
+    expect(writes?.[0]?.Delete?.Key).toEqual({ pk: { S: "CLASS#c1" }, sk: { S: "ASSIGN#p1" } });
+    expect(writes?.[2]?.Put?.Item?.sk).toEqual({ S: "ASSIGN#p2" });
+  });
+
+  it("returns 403 to a teacher without writing anything", async () => {
+    mockDb.on(QueryCommand, { IndexName: "ByUser" }).resolves({ Items: [callerItem("teacher")] });
+
+    const res = await reassign({ personId: "p2" });
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "Only leaders can do that." });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 400 when the body names nobody", async () => {
+    const res = await reassign({});
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Choose a person to assign." });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 404 when the teacher being replaced isn't assigned to the class", async () => {
+    const res = await reassign({ personId: "p2" }, "p9");
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "That person isn't assigned to that class." });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 404 when the class doesn't exist", async () => {
+    mockDb.on(QueryCommand, classQuery).resolves({ Items: [] });
+
+    const res = await reassign({ personId: "p2" });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "That class doesn't exist." });
+  });
+
+  it("returns 404 when the new teacher doesn't exist", async () => {
+    mockDb.on(GetItemCommand).resolves({});
+
+    const res = await reassign({ personId: "p2" });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "That person doesn't exist." });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 409 when the new teacher is already assigned to the class", async () => {
+    const res = await reassign({ personId: "p1" });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: "Teacher A is already assigned to that class." });
+    expect(transactions()).toHaveLength(0);
+  });
+
+  it("returns 503 and logs the reason when DynamoDB is down", async () => {
+    mockDb
+      .on(TransactWriteItemsCommand)
+      .rejects(new InternalServerError({ message: "DynamoDB is down.", $metadata: {} }));
+
+    const res = await reassign({ personId: "p2" });
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual(somethingWentWrong);
+    expect(logged()).toEqual(["Reassigning a teacher failed: DynamoDB is down."]);
   });
 });
