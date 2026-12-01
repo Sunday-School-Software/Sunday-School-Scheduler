@@ -125,4 +125,56 @@ describe("AssignTeacherPresenter", () => {
       verify(mockView.setIsSaving(false)).once();
     });
   });
+
+  describe("recordResponse", () => {
+    it("records the teacher's confirmation with the token, then says so", async () => {
+      when(mockClassService.recordResponse("token-123", "c1", "p1", "confirmed")).thenResolve();
+
+      await presenter.recordResponse("token-123", scheduled, teacherA, "confirmed");
+
+      verify(mockView.setIsSaving(true)).calledBefore(
+        mockClassService.recordResponse(anything(), anything(), anything(), anything()),
+      );
+      verify(
+        mockView.teacherSaved("Recorded that Teacher A confirmed for Gospel Doctrine on December 6, 2026."),
+      ).calledBefore(mockView.setIsSaving(false));
+      verify(mockView.displayErrorMessage(anything())).never();
+    });
+
+    it("says the teacher asked for a substitute", async () => {
+      when(mockClassService.recordResponse("token-123", "c1", "p1", "substitute requested")).thenResolve();
+
+      await presenter.recordResponse("token-123", scheduled, teacherA, "substitute requested");
+
+      verify(
+        mockView.teacherSaved(
+          "Recorded that Teacher A asked for a substitute for Gospel Doctrine on December 6, 2026.",
+        ),
+      ).once();
+    });
+
+    it("shows the API's message and saves nothing when the teacher isn't assigned anymore", async () => {
+      const message = "That person isn't assigned to that class.";
+      when(mockClassService.recordResponse(anything(), anything(), anything(), anything())).thenReject(
+        new ApiError(message),
+      );
+
+      await presenter.recordResponse("token-123", scheduled, teacherA, "confirmed");
+
+      verify(mockView.displayErrorMessage(message)).once();
+      verify(mockView.teacherSaved(anything())).never();
+      verify(mockView.setIsSaving(false)).once();
+    });
+
+    it("returns to the login screen without an error when the API rejects the token", async () => {
+      when(mockClassService.recordResponse(anything(), anything(), anything(), anything())).thenReject(
+        new UnauthorizedError(),
+      );
+
+      await presenter.recordResponse("token-123", scheduled, teacherA, "confirmed");
+
+      verify(mockView.clearSession()).calledBefore(mockView.navigateToLogin());
+      verify(mockView.displayErrorMessage(anything())).never();
+    });
+  });
 });

@@ -505,6 +505,36 @@ describe("ServerFacade", () => {
     });
   });
 
+  describe("recordResponse", () => {
+    it("puts the status on the teacher's assignment with the token", async () => {
+      const fetchMock = mockFetch(200, { assignment: {} });
+
+      await facade.recordResponse("token-123", "c1", "p1", "substitute requested");
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c1/assignments/p1", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ status: "substitute requested" }),
+      });
+    });
+
+    it("encodes both IDs so each stays one path segment", async () => {
+      const fetchMock = mockFetch(200, { assignment: {} });
+
+      await facade.recordResponse("token-123", "c/1", "p?1", "confirmed");
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c%2F1/assignments/p%3F1", expect.anything());
+    });
+
+    it("throws the API's message when the teacher isn't assigned", async () => {
+      mockFetch(404, { error: "That person isn't assigned to that class." });
+
+      await expect(facade.recordResponse("token-123", "c1", "p1", "confirmed")).rejects.toThrow(
+        new ApiError("That person isn't assigned to that class."),
+      );
+    });
+  });
+
   describe("listAssignments", () => {
     const assignments: Assignment[] = [
       { classId: "c1", className: "Gospel Doctrine", date: "2026-11-22", status: "pending" },

@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { formatLongDate } from "../../dates.ts";
-import { STATUS_LABELS } from "../../model/Assignment.ts";
+import { STATUS_LABELS, type ResponseStatus } from "../../model/Assignment.ts";
 import type { Person } from "../../model/Person.ts";
-import type { ScheduledClass } from "../../model/Schedule.ts";
+import type { ScheduledClass, ScheduledTeacher } from "../../model/Schedule.ts";
 import { AssignTeacherPresenter, type AssignTeacherView } from "../../presenter/AssignTeacherPresenter.ts";
 import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
@@ -22,13 +22,16 @@ const actionButtonClass =
   "rounded-md bg-blue-700 px-3 py-1 font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 aria-disabled:opacity-60";
 const closeButtonClass =
   "rounded-md border border-gray-400 px-3 py-1 font-medium hover:bg-gray-100 dark:hover:bg-gray-800";
+const responseButtonClass =
+  "rounded-md border border-gray-400 px-3 py-1 font-medium hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 aria-disabled:opacity-60 dark:hover:bg-gray-800";
 
-// A modal for one class's teachers: reassign any of them, or assign someone
-// to an open slot. It gets everyone from GET /api/people when it opens, and
-// leaves out the people already on the class, since the API would refuse
-// them. It stays open after a save, so a leader can make several changes;
-// the schedule reloads and hands it the class again. The native <dialog>
-// keeps focus inside it and closes on Escape; a click outside it closes it too.
+// A modal for one class's teachers: record any teacher's answer for them,
+// reassign any of them, or assign someone to an open slot. It gets everyone
+// from GET /api/people when it opens, and leaves out the people already on
+// the class, since the API would refuse them. It stays open after a save, so
+// a leader can make several changes; the schedule reloads and hands it the
+// class again. The native <dialog> keeps focus inside it and closes on
+// Escape; a click outside it closes it too.
 export default function EditTeachersDialog(props: Props) {
   const [people, setPeople] = useState<Person[] | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -141,7 +144,15 @@ export default function EditTeachersDialog(props: Props) {
                 onSave={(person) =>
                   startSave(() => presenterRef.current!.reassign(token!, scheduled, teacher, person))
                 }
-              />
+              >
+                <ResponseButtons
+                  teacher={teacher}
+                  isSaving={isSaving}
+                  onRespond={(status) =>
+                    startSave(() => presenterRef.current!.recordResponse(token!, scheduled, teacher, status))
+                  }
+                />
+              </PersonRow>
             </li>
           ))}
           {openSlots > 0 && (
@@ -169,10 +180,49 @@ export default function EditTeachersDialog(props: Props) {
   );
 }
 
-// One teacher or open slot: what it is, and a person to put there.
-// actionName names the button for screen readers when `action` alone could
-// mean any row's.
+// A leader recording a teacher's answer for them, as the teacher would on
+// their dashboard: it offers whichever answers differ from the current status.
+// While a save is in flight the buttons stay focusable, and startSave()
+// ignores them.
+function ResponseButtons(props: {
+  teacher: ScheduledTeacher;
+  isSaving: boolean;
+  onRespond: (status: ResponseStatus) => void;
+}) {
+  const { teacher, isSaving, onRespond } = props;
+  return (
+    <div className="mt-1 flex flex-wrap gap-2">
+      {teacher.status !== "confirmed" && (
+        <button
+          type="button"
+          aria-label={`Confirm ${teacher.personName}`}
+          aria-disabled={isSaving}
+          onClick={() => onRespond("confirmed")}
+          className={responseButtonClass}
+        >
+          Confirm
+        </button>
+      )}
+      {teacher.status !== "substitute requested" && (
+        <button
+          type="button"
+          aria-label={`Request a substitute for ${teacher.personName}`}
+          aria-disabled={isSaving}
+          onClick={() => onRespond("substitute requested")}
+          className={responseButtonClass}
+        >
+          Request a substitute
+        </button>
+      )}
+    </div>
+  );
+}
+
+// One teacher or open slot: what it is, anything else to do with it
+// (children), and a person to put there. actionName names the button for
+// screen readers when `action` alone could mean any row's.
 function PersonRow(props: {
+  children?: ReactNode;
   title: string;
   label: string;
   action: string;
@@ -200,6 +250,7 @@ function PersonRow(props: {
   return (
     <form onSubmit={submit}>
       <p className="font-semibold">{props.title}</p>
+      {props.children}
       {props.canPick && (
         <div className="mt-1">
           <label htmlFor={`${id}-person`} className="block text-sm">

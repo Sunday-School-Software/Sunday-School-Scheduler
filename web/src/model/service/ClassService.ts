@@ -44,6 +44,17 @@ export class ClassService {
     return this.serverFacade.reassignTeacher(token, classId, fromPersonId, toPersonId);
   }
 
+  // Records one of the class's teachers' answers for them. Leaders and
+  // admins only.
+  public async recordResponse(
+    token: string,
+    classId: string,
+    personId: string,
+    status: ResponseStatus,
+  ): Promise<void> {
+    return this.serverFacade.recordResponse(token, classId, personId, status);
+  }
+
   // Saves the signed-in user's answer for one of their classes, and says
   // whether the leaders were emailed about it.
   public async updateAssignment(
