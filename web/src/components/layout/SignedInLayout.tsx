@@ -21,7 +21,7 @@ const navLinkClasses = ({ isActive }: { isActive: boolean }) =>
   }`;
 
 // The header every signed-in page shares, with Sign out, and links between the
-// schedule and the leader's own assignments for leaders. It loads who's signed
+// schedule, the people page and the leader's own assignments for leaders. It loads who's signed
 // in first, and shows the page once it knows.
 export default function SignedInLayout(props: Props) {
   const [caller, setCaller] = useState<Caller | null>(null);
@@ -58,6 +58,9 @@ export default function SignedInLayout(props: Props) {
               <nav aria-label="Pages" className="flex gap-1">
                 <NavLink to="/schedule" className={navLinkClasses}>
                   Schedule
+                </NavLink>
+                <NavLink to="/people" className={navLinkClasses}>
+                  People
                 </NavLink>
                 <NavLink to="/assignments" className={navLinkClasses}>
                   Your assignments

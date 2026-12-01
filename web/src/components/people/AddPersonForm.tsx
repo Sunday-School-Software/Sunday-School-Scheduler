@@ -7,15 +7,17 @@ import { inputClass, primaryButtonClass } from "../form/formStyles.ts";
 import { useSession, useSessionActions } from "../session/SessionHooks.ts";
 
 interface Props {
+  // Called after the API saves a person, so the page can list them.
+  onAdded: () => void;
   presenter?: AddPersonPresenter;
 }
 
 // Adds someone who can teach but has no account yet, so a leader can assign
 // them. The email is optional: leaders tell people without one in person. The
 // API checks the details, such as an email someone already has, and its
-// message shows under the fields. People are listed when the assign modal
-// opens, so a person added here shows up in its picker. After a person is
-// added the fields clear, ready for the next.
+// message shows under the fields. The schedule's assign modal gets everyone
+// when it opens, so a person added here shows up in its picker. After a person
+// is added the fields clear, ready for the next.
 export default function AddPersonForm(props: Props) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -35,6 +37,7 @@ export default function AddPersonForm(props: Props) {
     personAdded: () => {
       setName("");
       setEmail("");
+      props.onAdded();
     },
     displayErrorMessage,
     clearSession,
