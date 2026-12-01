@@ -222,6 +222,17 @@ To replace a teacher, put the new person's `personId` to the old teacher's assig
 
 Once the change is saved, the API emails the new teacher, such as "You've been asked to teach Gospel Doctrine on Dec 6", with a link to `APP_URL`, and for a replacement it also tells the old teacher they're no longer teaching it. Someone without an email address gets no email; a leader tells them in person. A failed email is logged, as `Emailing the new teacher failed: ...` or `Emailing the replaced teacher failed: ...`, and the change stays saved, so the answer is still `201` or `200`. `EMAIL_FROM` is blank locally, so the seeded teachers' emails fail with that log line.
 
+To record a teacher's response for them, such as after they answer in person, a leader puts a `status` instead of a `personId` to the same path:
+
+```sh
+curl -X PUT -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+  -d '{"status":"confirmed"}' \
+  http://localhost:3000/api/classes/<class ID>/assignments/<person ID>
+# {"assignment":{"classId":"<class ID>","className":"Gospel Doctrine","date":"2026-12-06","status":"confirmed"}}
+```
+
+The status can be `confirmed` or `substitute requested`; anything else, including `pending`, answers `400`, and so does a body with both a `status` and a `personId`. It answers `404` when the person isn't assigned to the class, with nothing written. Nobody is emailed.
+
 ## Tests
 
 Each project has its own tests, run with [Jest](https://jestjs.io/) by `npm test` in its folder. They don't need the API running, an AWS account, or network access. `npm test` exits with a non-zero code if any test fails.
@@ -290,4 +301,4 @@ For problems while following the quick start, see [When a step fails](setup.md#w
 - **A seeded account signs in to an empty dashboard.** No Person in the table had that account's ID, so the API made a new teacher for it, as it does for someone who just signed up. Usually `DYNAMODB_TABLE` and `COGNITO_USER_POOL_ID` are for different environments, or the table was emptied (DynamoDB Local forgets everything when it stops) after `npm run seed`. Check the two settings, then run `npm run seed` again. It removes the teacher the API made and links the account to its seeded Person.
 - **A route answers `{"error":"Verify your email address before you continue."}` (403).** The account's email was changed in Cognito and the new address isn't verified yet, so the API won't make a Person with it.
 - **A route answers `{"error":"Only leaders can do that."}` (403).** The route is for leaders and admins, and the signed-in Person is a teacher. The seed data has only teachers, so to try a leader route locally, change a seeded Person's `role` to `leader` in the table, and the start of its `gsi1sk` from `teacher#` to `leader#` (see [Copied fields](data-model.md#copied-fields)). `npm run seed` turns it back into a teacher.
-- **A route answers `{"error":"Something went wrong. Please try again."}` (500 or 503).** Look at the terminal where the API is running. It prints what failed, such as `Identifying the caller failed:`, `Listing assignments failed:`, `Updating an assignment failed:`, `Listing the schedule failed:`, `Creating a class failed:`, `Listing people failed:`, `Assigning a teacher failed:` or `Reassigning a teacher failed:`, and the reason. A 503 means DynamoDB couldn't be reached, usually because DynamoDB Local isn't running. A 500 is anything else, such as cognito-local not running, the table not existing, or `DYNAMODB_TABLE` not set.
+- **A route answers `{"error":"Something went wrong. Please try again."}` (500 or 503).** Look at the terminal where the API is running. It prints what failed, such as `Identifying the caller failed:`, `Listing assignments failed:`, `Updating an assignment failed:`, `Listing the schedule failed:`, `Creating a class failed:`, `Listing people failed:`, `Assigning a teacher failed:`, `Reassigning a teacher failed:` or `Recording a response failed:`, and the reason. A 503 means DynamoDB couldn't be reached, usually because DynamoDB Local isn't running. A 500 is anything else, such as cognito-local not running, the table not existing, or `DYNAMODB_TABLE` not set.

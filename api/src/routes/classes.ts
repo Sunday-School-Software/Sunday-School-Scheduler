@@ -1,9 +1,11 @@
-import { Router, type Request } from "express";
+import { Router, type Request, type Response } from "express";
 import { isSunday } from "../dates.js";
 import { DatabaseUnavailableError } from "../db/client.js";
 import {
   AssignmentError,
   DuplicateClassError,
+  isResponseStatus,
+  RESPONSE_STATUSES,
   type AssignmentProblem,
   type Class,
   type ClassAssignment,
@@ -163,12 +165,55 @@ export function classesRouter(services: ClassesServices, env: Env = process.env)
     res.status(201).json({ assignment });
   });
 
-  // Replaces the teacher in the path with the person in the body, whose
-  // assignment starts as pending, and emails them both (design §4). Leaders
-  // and admins only. A missing class or person, or a teacher who isn't
-  // assigned, gets 404, and a person who's already assigned to the class gets
-  // 409. If an email fails, the change is still saved, so it's still 200.
+  // Records a response for the teacher in the path, with the same conditional
+  // write as a teacher's own (design §4, "Who can do what"). The teacher comes
+  // from the path, which only leaders and admins can reach. A class the
+  // teacher isn't assigned to gets 404, with nothing written. Nobody is
+  // emailed: the leader who recorded it already knows.
+  async function recordResponse(req: Request<ReassignParams>, res: Response): Promise<void> {
+    const { status } = (req.body ?? {}) as { status?: unknown };
+    const normalized = typeof status === "string" ? status.trim().toLowerCase() : undefined;
+    if (!isResponseStatus(normalized)) {
+      res.status(400).json({
+        error: `Status must be ${RESPONSE_STATUSES.map((s) => `"${s}"`).join(" or ")}.`,
+      });
+      return;
+    }
+
+    try {
+      const assignment = await classService.update(req.params.classId, req.params.personId, normalized);
+      if (!assignment) {
+        res.status(404).json({ error: "That person isn't assigned to that class." });
+        return;
+      }
+      res.json({ assignment });
+    } catch (err) {
+      logFailure("Recording a response", err);
+      res
+        .status(err instanceof DatabaseUnavailableError ? 503 : 500)
+        .json({ error: "Something went wrong. Please try again." });
+    }
+  }
+
+  // One path, two jobs, told apart by the body: {"status"} records the
+  // teacher's response, and {"personId"} replaces the teacher in the path with
+  // that person (below). Sending both is refused rather than guessed at.
   router.put("/:classId/assignments/:personId", requireLeader, async (req: Request<ReassignParams>, res) => {
+    const body = (req.body ?? {}) as { status?: unknown; personId?: unknown };
+    if (body.status !== undefined && body.personId !== undefined) {
+      res.status(400).json({ error: "Send a status or a person to assign, not both." });
+      return;
+    }
+    if (body.status !== undefined) {
+      await recordResponse(req, res);
+      return;
+    }
+
+    // Replaces the teacher in the path with the person in the body, whose
+    // assignment starts as pending, and emails them both (design §4). A missing
+    // class or person, or a teacher who isn't assigned, gets 404, and a person
+    // who's already assigned to the class gets 409. If an email fails, the
+    // change is still saved, so it's still 200.
     const toPersonId = personIdFrom(req.body);
     if (!toPersonId) {
       res.status(400).json({ error: "Choose a person to assign." });
