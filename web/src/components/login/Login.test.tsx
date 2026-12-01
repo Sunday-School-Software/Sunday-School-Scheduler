@@ -17,6 +17,16 @@ function renderLogin(state?: unknown) {
 }
 
 describe("Login", () => {
+  it("explains what the app does for Sunday School leaders and teachers", () => {
+    renderLogin();
+
+    expect(
+      screen.getByText(
+        "Sunday School Scheduler helps leaders and teachers coordinate teaching schedules so every lesson is covered.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("labels every field", () => {
     renderLogin();
 
