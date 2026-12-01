@@ -182,7 +182,7 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Schedule" })).toBeInTheDocument();
   });
 
-  it.each(["/", "/schedule"])("never shows a teacher who opens %s the schedule or its links", async (path) => {
+  it.each(["/", "/schedule", "/people"])("never shows a teacher who opens %s the leaders' pages or their links", async (path) => {
     sessionStorage.setItem(TOKEN_KEY, "token-123");
     const fetchMock = mockFetch({ "/api/me": TEACHER, "/api/assignments": NO_ASSIGNMENTS });
 
@@ -191,7 +191,39 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Your assignments" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Schedule" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "People" })).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalledWith("/api/schedule", expect.anything());
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/people", expect.anything());
+  });
+
+  it("lets a leader add a person on the people page, who's then in the schedule's assign picker", async () => {
+    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    const newcomer = { personId: "p9", name: "Teacher Z", role: "teacher" };
+    let added = false;
+    globalThis.fetch = jest.fn<typeof fetch>((input, init) => {
+      const respond = ([status, body]: [number, unknown]) =>
+        Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) } as Response);
+      if (input === "/api/people" && init?.method === "POST") {
+        added = true;
+        return respond([201, { person: newcomer }]);
+      }
+      if (input === "/api/people") {
+        return respond([200, { people: added ? [newcomer] : [] }]);
+      }
+      return respond(input === "/api/me" ? LEADER : SCHEDULE);
+    });
+    const user = renderApp("/people");
+
+    expect(await screen.findByRole("heading", { name: "People" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
+    await user.type(await screen.findByLabelText("Name"), "Teacher Z");
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    expect(await screen.findByText(/^Added Teacher Z/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Schedule" }));
+    await user.click(await screen.findByRole("button", { name: /^Edit teachers for Gospel Doctrine/ }));
+
+    expect(await screen.findByRole("option", { name: "Teacher Z" })).toBeInTheDocument();
   });
 
   it("shows the error, and still lets the user sign out, when the API can't say who they are", async () => {

@@ -210,6 +210,21 @@ export class ServerFacade {
     return people.map(({ personId, name, role }) => ({ personId, name, role }));
   }
 
+  // Adds a teacher who has no account, with an email or without one, and
+  // returns them as the picker lists them. The API's 400 and 409 messages
+  // say what to fix, such as an email someone already has.
+  public async createPerson(token: string, name: string, email?: string): Promise<Person> {
+    const body = await this.request("POST", "/api/people", {
+      body: email ? { name, email } : { name },
+      token,
+    });
+    const created = (body as { person?: unknown } | undefined)?.person;
+    if (!isPerson(created)) {
+      throw new ApiError();
+    }
+    return { personId: created.personId, name: created.name, role: created.role };
+  }
+
   // Assigns the person to an open slot in the class, as pending. A missing
   // class or person (404), a full class or someone already assigned (409)
   // throws ApiError with the API's message.
