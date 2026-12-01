@@ -198,6 +198,17 @@ The date must be a Sunday, written `YYYY-MM-DD`, and `numTeachers` a whole numbe
 
 `GET /api/people` lists everyone, sorted by name, for picking a teacher, such as `{"people":[{"personId":"5eed...","name":"Teacher A","role":"teacher"}]}`. It's for leaders and admins only, and leaves out emails.
 
+`POST /api/people` adds a teacher who has no account, such as someone who'll never sign in, so a leader can assign them. Again with a leader's token:
+
+```sh
+curl -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+  -d '{"name":"Teacher C","email":"teacher.c@example.com"}' \
+  http://localhost:3000/api/people
+# {"person":{"personId":"9b2e...","name":"Teacher C","role":"teacher"}} (201)
+```
+
+The email is optional; leave it out, or send it blank, for someone without one. It's saved in lowercase. A blank name, a name over 100 characters, or an email that doesn't look like one (or is over 254 characters) gets `400` with a message saying what to fix. An email someone already has, ignoring letter case, gets `409` (`{"error":"Teacher A already has that email address."}`), and nobody is added.
+
 To assign someone to a class, again with a leader's token, post their `personId` to the class's assignments. Put the class's ID in place of `<class ID>`:
 
 ```sh

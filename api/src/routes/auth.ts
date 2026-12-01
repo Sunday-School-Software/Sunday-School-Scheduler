@@ -48,7 +48,7 @@ function nonEmptyString(value: unknown): value is string {
 }
 
 // Longer than any name on a class schedule, but short enough to fit on one.
-const MAX_NAME_LENGTH = 100;
+export const MAX_NAME_LENGTH = 100;
 
 export function authRouter(auth: AuthService): Router {
   const router = Router();
