@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { authPageStateFrom } from "../../presenter/AuthPageState.ts";
 import { LoginPresenter, type LoginView } from "../../presenter/LoginPresenter.ts";
+import AuthPageIntro from "../auth/AuthPageIntro.tsx";
 import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
 import { inputClass, linkClass, primaryButtonClass } from "../form/formStyles.ts";
@@ -47,7 +48,7 @@ export default function Login(props: Props) {
   // so keyboard users don't lose their place if sign-in fails.
   return (
     <main className="mx-auto w-full max-w-sm px-4 py-12">
-      <p className="text-lg font-bold">Sunday School Scheduler</p>
+      <AuthPageIntro />
       <h1 className="mt-6 text-2xl font-bold">Sign in</h1>
       {arrival?.notice && (
         <p role="status" className="mt-4">

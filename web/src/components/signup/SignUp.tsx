@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { SignUpPresenter, type SignUpView } from "../../presenter/SignUpPresenter.ts";
+import AuthPageIntro from "../auth/AuthPageIntro.tsx";
 import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
 import { inputClass, linkClass, primaryButtonClass } from "../form/formStyles.ts";
@@ -43,7 +44,7 @@ export default function SignUp(props: Props) {
 
   return (
     <main className="mx-auto w-full max-w-sm px-4 py-12">
-      <p className="text-lg font-bold">Sunday School Scheduler</p>
+      <AuthPageIntro />
       <h1 className="mt-6 text-2xl font-bold">Create an account</h1>
       <form className="mt-4 space-y-4" onSubmit={submit}>
         <div>
