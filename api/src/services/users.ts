@@ -5,6 +5,7 @@ import {
   paginateQuery,
   PutItemCommand,
   QueryCommand,
+  UpdateItemCommand,
   type AttributeValue,
   type DynamoDBClient,
 } from "@aws-sdk/client-dynamodb";
@@ -41,9 +42,9 @@ export interface UserService {
   findById(personId: string): Promise<Person | undefined>;
   // The Person linked to a Cognito user, or undefined if nobody is.
   findByUserId(userId: string): Promise<Person | undefined>;
-  // The Person for a signed-in account that findByUserId() didn't find. For
-  // now that's always a new teacher. Linking to an existing Person with the
-  // same email is #49.
+  // The Person for a signed-in account that findByUserId() didn't find: the
+  // Person a leader added with the same email, if it has no account yet, or
+  // else a new teacher. A Person that already has an account is never relinked.
   linkAccount(userId: string, account: { email: string; name: string }): Promise<Person>;
   // Every leader, sorted by name, including any without an email.
   listLeaders(): Promise<Person[]>;
@@ -120,6 +121,64 @@ export function createUserService(client: DynamoDBClient, env: Env = process.env
       throw databaseError(err, env);
     }
     return items.map(personFrom);
+  }
+
+  async function peopleWithEmail(lowerEmail: string): Promise<Person[]> {
+    try {
+      const result = await client.send(
+        new QueryCommand({
+          TableName: tableNameFrom(env),
+          IndexName: "ByEmail",
+          KeyConditionExpression: "email = :email",
+          ExpressionAttributeValues: { ":email": { S: lowerEmail } },
+        }),
+      );
+      return (result.Items ?? []).map(personFrom);
+    } catch (err) {
+      throw databaseError(err, env);
+    }
+  }
+
+  // Sets user_id on a Person that has none. The condition makes sure two
+  // requests (or a request and an older sign-up) can't both claim it, and that
+  // a Person with an account is never relinked. Returns the linked Person (also
+  // when a request for the same account got there first), or undefined if a
+  // different account has it.
+  async function attachAccount(personId: string, userId: string): Promise<Person | undefined> {
+    try {
+      const result = await client.send(
+        new UpdateItemCommand({
+          TableName: tableNameFrom(env),
+          Key: { pk: { S: `PERSON#${personId}` }, sk: { S: "PERSON" } },
+          UpdateExpression: "SET user_id = :user_id",
+          ConditionExpression: "attribute_exists(pk) AND attribute_not_exists(user_id)",
+          ExpressionAttributeValues: { ":user_id": { S: userId } },
+          ReturnValues: "ALL_NEW",
+        }),
+      );
+      return result.Attributes && personFrom(result.Attributes);
+    } catch (err) {
+      if (!(err instanceof ConditionalCheckFailedException)) {
+        throw databaseError(err, env);
+      }
+    }
+
+    // Either another request for this same account just linked it, which is
+    // fine, or a different account has it. Read it from the table, as ByUser
+    // may not have the link yet.
+    try {
+      const result = await client.send(
+        new GetItemCommand({
+          TableName: tableNameFrom(env),
+          Key: { pk: { S: `PERSON#${personId}` }, sk: { S: "PERSON" } },
+          ConsistentRead: true,
+        }),
+      );
+      const current = result.Item && personFrom(result.Item);
+      return current?.userId === userId ? current : undefined;
+    } catch (err) {
+      throw databaseError(err, env);
+    }
   }
 
   return {
@@ -213,16 +272,33 @@ export function createUserService(client: DynamoDBClient, env: Env = process.env
       return items[0] && personFrom(items[0]);
     },
 
-    // Access pattern 10 in docs/data-model.md. The new Person's ID is the
+    // Access pattern 10 in docs/data-model.md. A Person a leader added with
+    // this email gets the account. Otherwise the new Person's ID is the
     // account's user ID, so two requests linking the same account at once
     // (ByUser can miss a Person written a moment ago) make one Person, not two.
     async linkAccount(userId, { email, name }) {
       const tableName = tableNameFrom(env);
+      const lowerEmail = email.toLowerCase();
+
+      const withEmail = await peopleWithEmail(lowerEmail);
+      // ByEmail can lag behind ByUser, so this account's Person may be here.
+      const mine = withEmail.find((person) => person.userId === userId);
+      if (mine) {
+        return mine;
+      }
+      const unlinked = withEmail.find((person) => !person.userId);
+      if (unlinked) {
+        const linked = await attachAccount(unlinked.personId, userId);
+        if (linked) {
+          return linked;
+        }
+      }
+
       const person: Person = {
         personId: userId,
         name,
         role: "teacher",
-        email: email.toLowerCase(),
+        email: lowerEmail,
         userId,
       };
       try {
