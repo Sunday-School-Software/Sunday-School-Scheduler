@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { formatShortDate, nextSundays } from "../../dates.ts";
+import { formatLongDate, formatShortDate, nextSundays } from "../../dates.ts";
 import { STATUS_LABELS } from "../../model/Assignment.ts";
 import { COVERAGE_LABELS, type ScheduledClass } from "../../model/Schedule.ts";
 import { SchedulePresenter, type ScheduleView } from "../../presenter/SchedulePresenter.ts";
@@ -9,6 +9,7 @@ import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
 import { useSession, useSessionActions } from "../session/SessionHooks.ts";
 import AddClassForm from "./AddClassForm.tsx";
+import EditTeachersDialog from "./EditTeachersDialog.tsx";
 
 interface Props {
   presenter?: SchedulePresenter;
@@ -43,6 +44,7 @@ function gridOf(schedule: ScheduledClass[]): Grid {
 export default function Schedule(props: Props) {
   const [isLoading, setIsLoading] = useState(true);
   const [schedule, setSchedule] = useState<ScheduledClass[] | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const { errorMessage, displayErrorMessage, clearErrorMessage } = useErrorMessage();
   const headingId = useId();
   // The same Sundays the schedule covers. Picked once, when the page opens.
@@ -70,12 +72,22 @@ export default function Schedule(props: Props) {
     void presenterRef.current!.loadSchedule(token!);
   }, [token]);
 
-  // Reloads rather than adding the class to the grid itself, so the grid
-  // stays the API's: a class past the next 4 Sundays doesn't appear, and the
-  // class's coverage comes from the API.
+  // Reloads rather than changing the grid itself, so the grid stays the
+  // API's: a class past the next 4 Sundays doesn't appear, and each class's
+  // coverage comes from the API.
   const reloadSchedule = () => {
     clearErrorMessage();
     void presenterRef.current!.reloadSchedule(token!);
+  };
+
+  const classAdded = () => {
+    setSuccessMessage(null);
+    reloadSchedule();
+  };
+
+  const teacherSaved = (message: string) => {
+    setSuccessMessage(message);
+    reloadSchedule();
   };
 
   return (
@@ -84,19 +96,25 @@ export default function Schedule(props: Props) {
         Schedule
       </h1>
       <p className="mt-2">Every class on the next 4 Sundays, and whether it has its teachers.</p>
-      {/* Always rendered, so screen readers announce the loading message. */}
-      <div role="status">{isLoading && <p className="mt-6">Loading the schedule…</p>}</div>
+      {/* Always rendered, so screen readers announce its messages. */}
+      <div role="status">
+        {isLoading && <p className="mt-6">Loading the schedule…</p>}
+        {successMessage && <p className="mt-6 text-green-800 dark:text-green-300">{successMessage}</p>}
+      </div>
       <ErrorMessage message={errorMessage} className="mt-6" />
       {!isLoading && schedule?.length === 0 && (
         <p className="mt-6">There are no classes on the next 4 Sundays.</p>
       )}
       {!isLoading && schedule && schedule.length > 0 && (
-        <ScheduleGrid grid={gridOf(schedule)} labelledBy={headingId} />
+        <>
+          <p className="mt-6">Click or tap a class to assign or reassign its teachers.</p>
+          <ScheduleGrid grid={gridOf(schedule)} labelledBy={headingId} onTeacherSaved={teacherSaved} />
+        </>
       )}
       <AddClassForm
         sundays={sundays}
         classNames={[...new Set(schedule?.map((scheduled) => scheduled.name))].sort(byName)}
-        onAdded={reloadSchedule}
+        onAdded={classAdded}
       />
     </main>
   );
@@ -107,7 +125,15 @@ export default function Schedule(props: Props) {
 // same minimum height, so the cells line up as a grid. Each cell is colored by
 // the class's coverage; the coverage's name is there only for screen readers.
 // The table scrolls sideways rather than squeezing the cells on a phone.
-function ScheduleGrid({ grid, labelledBy }: { grid: Grid; labelledBy: string }) {
+function ScheduleGrid({
+  grid,
+  labelledBy,
+  onTeacherSaved,
+}: {
+  grid: Grid;
+  labelledBy: string;
+  onTeacherSaved: (message: string) => void;
+}) {
   return (
     <div className="mt-6 overflow-x-auto">
       <table aria-labelledby={labelledBy} className="w-full min-w-xl table-fixed border-collapse text-sm">
@@ -132,7 +158,7 @@ function ScheduleGrid({ grid, labelledBy }: { grid: Grid; labelledBy: string }) 
               {grid.dates.map((date) => (
                 // h-px lets the cell's contents fill the row's height with h-full.
                 <td key={date} className="h-px p-1 align-top">
-                  <Cell classes={grid.cells.get(name)?.get(date) ?? []} />
+                  <Cell classes={grid.cells.get(name)?.get(date) ?? []} onTeacherSaved={onTeacherSaved} />
                 </td>
               ))}
             </tr>
@@ -144,7 +170,13 @@ function ScheduleGrid({ grid, labelledBy }: { grid: Grid; labelledBy: string }) 
 }
 
 // A class can have more teachers than numTeachers, which needs none.
-function Cell({ classes }: { classes: ScheduledClass[] }) {
+function Cell({
+  classes,
+  onTeacherSaved,
+}: {
+  classes: ScheduledClass[];
+  onTeacherSaved: (message: string) => void;
+}) {
   if (classes.length === 0) {
     return (
       <p className="h-full min-h-20 p-2 text-gray-500 dark:text-gray-400">
@@ -155,31 +187,67 @@ function Cell({ classes }: { classes: ScheduledClass[] }) {
   }
   return (
     <div className="flex h-full flex-col gap-1">
-      {classes.map((scheduled) => {
-        const openSlots = Math.max(0, scheduled.numTeachers - scheduled.teachers.length);
-        return (
-          <div
-            key={scheduled.classId}
-            className={`min-h-20 flex-1 rounded-md p-2 ${coverageColors[scheduled.coverage]}`}
-          >
-            <p className="sr-only">{COVERAGE_LABELS[scheduled.coverage]}</p>
-            {scheduled.teachers.length > 0 && (
-              <ul className="space-y-0.5">
-                {scheduled.teachers.map((teacher) => (
-                  <li key={teacher.personId} className="break-words">
-                    {teacher.personName}: {STATUS_LABELS[teacher.status]}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {openSlots > 0 && (
-              <p className={scheduled.teachers.length > 0 ? "mt-1" : ""}>
-                Needs {openSlots} more {openSlots === 1 ? "teacher" : "teachers"}
-              </p>
-            )}
-          </div>
-        );
-      })}
+      {classes.map((scheduled) => (
+        <ClassCard key={scheduled.classId} scheduled={scheduled} onTeacherSaved={onTeacherSaved} />
+      ))}
+    </div>
+  );
+}
+
+// One class in a cell. The whole card is a button that opens a modal for its
+// teachers: an invisible button stretched over the card, so the teachers stay
+// a list for screen readers (a <button> can't hold one). The card stays
+// mounted while the schedule reloads (its key is the class's ID), so the open
+// modal gets the class again after each save.
+function ClassCard({
+  scheduled,
+  onTeacherSaved,
+}: {
+  scheduled: ScheduledClass;
+  onTeacherSaved: (message: string) => void;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const openSlots = Math.max(0, scheduled.numTeachers - scheduled.teachers.length);
+
+  // Browsers put focus back on the button when the modal closes; this makes
+  // sure of it.
+  const closeEditor = () => {
+    setIsEditing(false);
+    buttonRef.current?.focus();
+  };
+
+  return (
+    <div
+      className={`relative min-h-20 flex-1 rounded-md p-2 has-[>button:hover]:brightness-95 dark:has-[>button:hover]:brightness-125 ${coverageColors[scheduled.coverage]}`}
+    >
+      <p className="sr-only">{COVERAGE_LABELS[scheduled.coverage]}</p>
+      {scheduled.teachers.length > 0 && (
+        <ul className="space-y-0.5">
+          {scheduled.teachers.map((teacher) => (
+            <li key={teacher.personId} className="break-words">
+              {teacher.personName}: {STATUS_LABELS[teacher.status]}
+            </li>
+          ))}
+        </ul>
+      )}
+      {openSlots > 0 && (
+        <p className={scheduled.teachers.length > 0 ? "mt-1" : ""}>
+          Needs {openSlots} more {openSlots === 1 ? "teacher" : "teachers"}
+        </p>
+      )}
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => setIsEditing(true)}
+        className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+      >
+        <span className="sr-only">
+          Edit teachers for {scheduled.name} on {formatLongDate(scheduled.date)}
+        </span>
+      </button>
+      {isEditing && <EditTeachersDialog scheduled={scheduled} onSaved={onTeacherSaved} onClose={closeEditor} />}
     </div>
   );
 }

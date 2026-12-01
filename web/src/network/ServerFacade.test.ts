@@ -359,6 +359,99 @@ describe("ServerFacade", () => {
     });
   });
 
+  describe("listPeople", () => {
+    const people = [
+      { personId: "p1", name: "Leader A", role: "leader" },
+      { personId: "p2", name: "Teacher B", role: "teacher" },
+    ];
+
+    it("gets everyone with the token, keeping only their ID, name and role", async () => {
+      const fetchMock = mockFetch(200, { people: [{ ...people[0], email: "a@example.com" }, people[1]] });
+
+      await expect(facade.listPeople("token-123")).resolves.toEqual(people);
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/people", {
+        method: "GET",
+        headers: { Authorization: "Bearer token-123" },
+      });
+    });
+
+    it.each([
+      ["has no people field", {}],
+      ["has someone without a name", { people: [{ ...people[0], name: "" }] }],
+      ["has someone with an unknown role", { people: [{ ...people[0], role: "bishop" }] }],
+    ])("throws the generic message when the response %s", async (_, body) => {
+      mockFetch(200, body);
+
+      await expect(facade.listPeople("token-123")).rejects.toThrow(new ApiError(GENERIC_ERROR_MESSAGE));
+    });
+
+    it("throws UnauthorizedError when the API rejects the token", async () => {
+      mockFetch(401, { error: "You're not signed in." });
+
+      await expect(facade.listPeople("token-123")).rejects.toThrow(UnauthorizedError);
+    });
+  });
+
+  describe("assignTeacher", () => {
+    it("posts the person to the class's assignments with the token", async () => {
+      const fetchMock = mockFetch(201, { assignment: {} });
+
+      await facade.assignTeacher("token-123", "c1", "p2");
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c1/assignments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ personId: "p2" }),
+      });
+    });
+
+    it("encodes the class ID so it stays one path segment", async () => {
+      const fetchMock = mockFetch(201, { assignment: {} });
+
+      await facade.assignTeacher("token-123", "c1/../x", "p2");
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c1%2F..%2Fx/assignments", expect.anything());
+    });
+
+    it("throws the API's message when the class is full", async () => {
+      const message = "That class already has all the teachers it needs. Replace one of them instead.";
+      mockFetch(409, { error: message });
+
+      await expect(facade.assignTeacher("token-123", "c1", "p2")).rejects.toThrow(new ApiError(message));
+    });
+  });
+
+  describe("reassignTeacher", () => {
+    it("puts the new person on the replaced teacher's assignment with the token", async () => {
+      const fetchMock = mockFetch(200, { assignment: {} });
+
+      await facade.reassignTeacher("token-123", "c1", "p1", "p2");
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c1/assignments/p1", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+        body: JSON.stringify({ personId: "p2" }),
+      });
+    });
+
+    it("encodes both IDs so each stays one path segment", async () => {
+      const fetchMock = mockFetch(200, { assignment: {} });
+
+      await facade.reassignTeacher("token-123", "c/1", "p?1", "p2");
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/classes/c%2F1/assignments/p%3F1", expect.anything());
+    });
+
+    it("throws the API's message when the teacher isn't assigned", async () => {
+      mockFetch(404, { error: "That person isn't assigned to that class." });
+
+      await expect(facade.reassignTeacher("token-123", "c1", "p1", "p2")).rejects.toThrow(
+        new ApiError("That person isn't assigned to that class."),
+      );
+    });
+  });
+
   describe("listAssignments", () => {
     const assignments: Assignment[] = [
       { classId: "c1", className: "Gospel Doctrine", date: "2026-11-22", status: "pending" },
