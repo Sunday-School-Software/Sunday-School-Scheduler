@@ -4,6 +4,7 @@ import Dashboard from "./components/dashboard/Dashboard.tsx";
 import { useCaller } from "./components/layout/CallerHooks.ts";
 import SignedInLayout from "./components/layout/SignedInLayout.tsx";
 import Login from "./components/login/Login.tsx";
+import People from "./components/people/People.tsx";
 import Schedule from "./components/schedule/Schedule.tsx";
 import { useSession } from "./components/session/SessionHooks.ts";
 import SignUp from "./components/signup/SignUp.tsx";
@@ -19,8 +20,8 @@ export default function App() {
 }
 
 // Leaders land on the schedule and teachers on their assignments. Teachers
-// who open /schedule go to their assignments too, since the API would refuse
-// them anyway.
+// who open /schedule or /people go to their assignments too, since the API
+// would refuse them anyway.
 function SignedInRoutes() {
   return (
     <Routes>
@@ -32,6 +33,14 @@ function SignedInRoutes() {
           element={
             <LeadersOnly>
               <Schedule />
+            </LeadersOnly>
+          }
+        />
+        <Route
+          path="/people"
+          element={
+            <LeadersOnly>
+              <People />
             </LeadersOnly>
           }
         />
