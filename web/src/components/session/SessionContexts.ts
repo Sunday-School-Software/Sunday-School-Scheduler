@@ -1,7 +1,7 @@
 import { createContext } from "react";
 
-// Where the token is kept. sessionStorage keeps the user signed in when they
-// reload the page, and forgets the token when they close the tab.
+// localStorage shares the token across tabs and keeps it until it expires or
+// the user signs out.
 export const TOKEN_KEY = "accessToken";
 
 export interface Session {

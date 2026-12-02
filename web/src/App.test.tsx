@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import App from "./App.tsx";
@@ -63,7 +63,7 @@ async function signIn(user: ReturnType<typeof userEvent.setup>, password: string
 }
 
 beforeEach(() => {
-  sessionStorage.clear();
+  localStorage.clear();
 });
 
 afterEach(() => {
@@ -90,7 +90,7 @@ describe("App", () => {
 
     expect(await screen.findByRole("heading", { name: "Your assignments" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/login", expect.objectContaining({ method: "POST" }));
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBe("token-123");
+    expect(localStorage.getItem(TOKEN_KEY)).toBe("token-123");
   });
 
   it("shows an error and keeps the email after a failed sign-in", async () => {
@@ -102,11 +102,11 @@ describe("App", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Wrong email or password.");
     expect(screen.getByLabelText("Email")).toHaveValue("teacher@example.com");
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
-  it("keeps a signed-in user on the dashboard when they reload or open /login", async () => {
-    sessionStorage.setItem(TOKEN_KEY, "token-123");
+  it("opens a new tab on the dashboard when the stored token is valid", async () => {
+    localStorage.setItem(TOKEN_KEY, "token-123");
     mockFetch({ "/api/me": TEACHER, "/api/assignments": NO_ASSIGNMENTS });
 
     renderApp("/login");
@@ -117,19 +117,49 @@ describe("App", () => {
     ).toBeInTheDocument();
   });
 
+  it("signs out other tabs when this tab clears the session", async () => {
+    localStorage.setItem(TOKEN_KEY, "token-123");
+    mockFetch({
+      "/api/logout": [200, {}],
+      "/api/me": TEACHER,
+      "/api/assignments": NO_ASSIGNMENTS,
+    });
+    const firstTab = renderApp("/");
+    renderApp("/");
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("heading", { name: "Your assignments" })).toHaveLength(2);
+    });
+    await firstTab.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
+
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: TOKEN_KEY,
+          newValue: null,
+          oldValue: "token-123",
+          storageArea: localStorage,
+        }),
+      );
+    });
+
+    expect(await screen.findAllByRole("heading", { name: "Sign in" })).toHaveLength(2);
+  });
+
   it("returns to the login screen when the API rejects the token while loading assignments", async () => {
-    sessionStorage.setItem(TOKEN_KEY, "expired-token");
+    localStorage.setItem(TOKEN_KEY, "expired-token");
     mockFetch({ "/api/me": TEACHER, "/api/assignments": [401, { error: "You're not signed in." }] });
 
     renderApp("/");
 
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
   it("signs out, clears the token and returns to the login screen", async () => {
-    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    localStorage.setItem(TOKEN_KEY, "token-123");
     const fetchMock = mockFetch({
       "/api/logout": [200, {}],
       "/api/me": TEACHER,
@@ -147,11 +177,11 @@ describe("App", () => {
         headers: expect.objectContaining({ Authorization: "Bearer token-123" }),
       }),
     );
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
   it("lands a leader on the schedule, with links to their own assignments and back", async () => {
-    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    localStorage.setItem(TOKEN_KEY, "token-123");
     mockFetch({ "/api/me": LEADER, "/api/schedule": SCHEDULE, "/api/assignments": NO_ASSIGNMENTS });
     const user = renderApp("/");
 
@@ -174,7 +204,7 @@ describe("App", () => {
   });
 
   it("lands an admin on the schedule too", async () => {
-    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    localStorage.setItem(TOKEN_KEY, "token-123");
     mockFetch({ "/api/me": [200, { name: "Admin", role: "admin" }], "/api/schedule": SCHEDULE });
 
     renderApp("/");
@@ -183,7 +213,7 @@ describe("App", () => {
   });
 
   it.each(["/", "/schedule", "/people"])("never shows a teacher who opens %s the leaders' pages or their links", async (path) => {
-    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    localStorage.setItem(TOKEN_KEY, "token-123");
     const fetchMock = mockFetch({ "/api/me": TEACHER, "/api/assignments": NO_ASSIGNMENTS });
 
     renderApp(path);
@@ -197,7 +227,7 @@ describe("App", () => {
   });
 
   it("lets a leader add a person on the people page, who's then in the schedule's assign picker", async () => {
-    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    localStorage.setItem(TOKEN_KEY, "token-123");
     const newcomer = { personId: "p9", name: "Teacher Z", role: "teacher" };
     let added = false;
     globalThis.fetch = jest.fn<typeof fetch>((input, init) => {
@@ -227,7 +257,7 @@ describe("App", () => {
   });
 
   it("shows the error, and still lets the user sign out, when the API can't say who they are", async () => {
-    sessionStorage.setItem(TOKEN_KEY, "token-123");
+    localStorage.setItem(TOKEN_KEY, "token-123");
     mockFetch({
       "/api/me": [503, { error: "DynamoDB couldn't be reached." }],
       "/api/logout": [200, {}],
@@ -244,14 +274,14 @@ describe("App", () => {
   });
 
   it("returns to the login screen when the API rejects the token while finding out who's signed in", async () => {
-    sessionStorage.setItem(TOKEN_KEY, "expired-token");
+    localStorage.setItem(TOKEN_KEY, "expired-token");
     mockFetch({ "/api/me": [401, { error: "You're not signed in." }] });
 
     renderApp("/schedule");
 
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
   it("walks a new person through signing up, verifying their email and signing in", async () => {
@@ -318,6 +348,6 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Verify your email" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Verify your email before you sign in.");
     expect(screen.getByLabelText("Email")).toHaveValue("teacher@example.com");
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 });

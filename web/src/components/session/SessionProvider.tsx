@@ -1,16 +1,27 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { SessionActionsContext, SessionContext, TOKEN_KEY } from "./SessionContexts.ts";
 
 export default function SessionProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
+
+  useEffect(() => {
+    const syncSession = (event: StorageEvent) => {
+      if (event.key === TOKEN_KEY || event.key === null) {
+        setToken(event.key === null ? null : event.newValue);
+      }
+    };
+
+    window.addEventListener("storage", syncSession);
+    return () => window.removeEventListener("storage", syncSession);
+  }, []);
 
   const setSession = useCallback((newToken: string) => {
-    sessionStorage.setItem(TOKEN_KEY, newToken);
+    localStorage.setItem(TOKEN_KEY, newToken);
     setToken(newToken);
   }, []);
 
   const clearSession = useCallback(() => {
-    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
     setToken(null);
   }, []);
 
