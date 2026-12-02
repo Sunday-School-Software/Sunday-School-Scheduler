@@ -6,13 +6,6 @@ What doesn't work yet, as of Milestone 2. Each entry says what happens, when it 
 
 These are temporary on purpose. Don't build on them as if they were the real thing.
 
-### Leader roles are set by hand
-
-- **What happens:** there's no admin screen yet. Everyone who signs up, and everyone a leader adds, is a teacher. Until someone is made a leader by hand, nobody can build the schedule, and teachers' responses are saved without emailing anyone: the dashboard warns that the presidency wasn't emailed.
-- **When it bites:** setting up a new ward or presidency, and locally, where the seed script makes no leaders.
-- **Workaround:** in the table, change the Person's `role` to `leader` and the start of its `gsi1sk` from `teacher#` to `leader#` (see the [data model](data-model.md)).
-- **Tracked in:** [admin on the roadmap](roadmap.md#5-admin-accounts-and-roles-in-the-app-planned).
-
 ### "The next 4 Sundays" is a 28-day window on the server's date
 
 - **What happens:** the dashboard shows assignments from today through 28 days from today, using the server's clock. Near midnight, a class can show up a day early or late, and the window can include a fifth Sunday.
@@ -29,6 +22,13 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 
 ## Deliberate cuts
 
+### Leader roles are set by hand
+
+- **What happens:** there's no admin screen yet. Everyone who signs up, and everyone a leader adds, is a teacher. Until someone is made a leader (or admin) by hand, nobody can build the schedule, and teachers' responses are saved without emailing anyone: the dashboard warns that the presidency wasn't emailed.
+- **When it bites:** setting up a new ward or presidency, and locally, where the seed script makes no leaders.
+- **Workaround:** in the table, change the Person's `role` to `leader` and the start of its `gsi1sk` from `teacher#` to `leader#` (see the [data model](data-model.md)).
+- **Tracked in:** [admin on the roadmap](roadmap.md#5-admin-accounts-and-roles-in-the-app-planned).
+
 ### Signing out doesn't stop a copied token from working
 
 - **What happens:** after `POST /api/logout`, Cognito rejects the access token, but the API checks tokens itself, against the pool's signing keys, without asking Cognito. So the API accepts the token until it expires: up to 1 hour in AWS, or 24 hours in cognito-local.
@@ -37,6 +37,13 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Tracked in:** [#77].
 
 ## Open bugs
+
+### A teacher added by name gets a second Person when they sign up
+
+- **What happens:** a new account links to an existing Person only by email. If a leader added a teacher by name only and then the teacher signs up, the account gets a new teacher Person with no assignments, and the leader's list shows the name twice.
+- **When it bites:** when a teacher signs up after a leader added them without an email. No screen can add an email to an existing Person.
+- **Workaround:** have the teacher sign up first, then assign their account. If it already happened, reassign their classes to the new Person and delete the old one from the table.
+- **Tracked in:** [#50] (the pilot works around it).
 
 ### `npm install` reports vulnerabilities
 
@@ -61,6 +68,7 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 
 [#40]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/40
 [#41]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/41
+[#50]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50
 [#77]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/77
 [#79]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/79
 [#85]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/85

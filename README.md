@@ -1,7 +1,7 @@
 # Sunday-School-Scheduler
 The Sunday School Scheduler is a web app designed to help a Sunday School presidency coordinate Teacher schedules quickly and efficiently so that every lesson is covered.
 
-**Status**: Milestone 1 is done: a teacher can sign in, see their assignments for the next 4 Sundays, and confirm or ask for a substitute. It runs locally for now. Milestone 2 (the deployed MVP) is next (see the [milestones](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestones) and the [MVP plan](docs/mvp-plan.md)). See [known issues](docs/known-issues.md) for what doesn't work yet.
+**Status**: the MVP (Milestone 2) is deployed: leaders build the 4-Sunday schedule and add people, teachers confirm or ask for a substitute, and leaders get an email for every response. A ward pilot runs on Dec 6 and Dec 13 (see the [milestones](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestones) and [#50](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50)). See [known issues](docs/known-issues.md) for what doesn't work yet.
 
 ## Quickstart
 You need Git, Node.js 20.19+, 22.13+, or 24+, and Docker. The [quick start](docs/setup.md) takes you from a fresh clone to the app running on your machine, signed in, with the tests passing, in about 10 minutes. No AWS account needed.

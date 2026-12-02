@@ -28,10 +28,10 @@ Details for each revision are in the commit messages (`git log docs/design.md`).
 | 2026-11-18 | Hyrum Kammerman | §4: Terraform creates the server, and shell access goes through Session Manager instead of SSH |
 | 2026-11-20 | Hyrum Kammerman | §4: Terraform also creates the domain's DNS record and installs Caddy |
 | 2026-11-21 | Hyrum Kammerman | §4: Terraform also verifies the domain in SES, and the role can send email only from it |
-| 2026-12-01 | Hyrum Kammerman | The ward pilot moved to Dec 6 and Dec 13, after Milestone 2; it includes the president and one teacher (§2, §7, §8) |
 | 2026-11-22 | Hyrum Kammerman | §4: the Email Service's `email()` takes a subject |
 | 2026-11-30 | Hyrum Kammerman | §4: the API row lists 404, for assigning to a missing class or person, and the User Service has `listPeople()` |
 | 2026-11-30 | Hyrum Kammerman | §4: the User Service has `findById()`, for the emails to teachers who are assigned or replaced |
+| 2026-12-01 | Hyrum Kammerman | The ward pilot moved to Dec 6 and Dec 13, after Milestone 2; it includes the president and one teacher (§2, §7, §8) |
 
 ---
 
@@ -342,7 +342,7 @@ classDiagram
 | SES sandbox only sends to verified addresses. | Real teachers get no email until AWS grants production access. | Hyrum | Request production access by Nov 18 (it needs no code), so there is time to resubmit if it is denied before the Dec 6 pilot. |
 | Two people edit the same class at once. | A lost update could show a class as covered when it isn't. | Hyrum | Teachers' own responses use conditional writes in Milestone 1. Safe leader edits to classes and assignments are on the roadmap; the pilot has one leader editing, so watch for lost updates during the pilot. |
 | DynamoDB keys for relational data. | A poor key design makes the 4-Sunday view slow or awkward. | Hyrum | Write down the access patterns ([data-model.md](data-model.md)) and create the tables in Milestone 1, by Nov 18. |
-| Collecting contact information ethically. | Church member data has usage policies, and phone numbers (Milestone 3) are more personal than email. | Hyrum | Check Member Tools policies and include only people who agree. The pilot includes the Sunday School president and one teacher, who both agreed. The president can add other teachers by name only, with no email, and a teacher who wants email signs up with their own. Only a person can add their own phone number. |
+| Collecting contact information ethically. | Church member data has usage policies, and phone numbers (Milestone 3) are more personal than email. | Hyrum | Check Member Tools policies and include only people who agree. The pilot includes the Sunday School president and one teacher, who both agreed. The president can add other teachers by name only, with no email. A teacher who wants email signs up first, and the president assigns that account; accounts link to a Person only by email, so signing up after being added by name makes a second Person. Only a person can add their own phone number. |
 | Toll-free registration isn't approved in time. | Approval can take up to 15 business days, so Milestone 3 can't send a text until it comes through. | Hyrum | Publish the privacy policy and terms pages the registration requires and submit it by Nov 20. If it's denied, fix what it names and resubmit. If it isn't approved by Dec 10, ship Milestone 3 with texts turned off. |
 | A person who chose text stops getting messages. | A failed or blocked text means they aren't notified, since they get no email. | Hyrum | Treat a failed text like a failed email (§4 step 7), and test it. After STOP, fall back to email if there's an address. |
 | Will teachers use this rather than texts? | The value depends on teachers responding in the app. | Hyrum | Interview 1–2 other teachers by Nov 18. |
@@ -351,7 +351,7 @@ classDiagram
 
 The live plan is the repo's [milestones page](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestones). If this table and the milestones page disagree, the milestones page is right.
 
-The build window runs from Oct 26 to the second pilot Sunday, Dec 13. The proposal budgeted 20–25 hours. Milestone 1 is now estimated at 17.5–19 h and Milestone 2 at about 14 h plus deployment, which isn't sized yet, so the plan runs at least 6.5 h over budget. I'll cover the overrun with my own time (see the [Milestone 1 capacity check](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestone/2)). Milestone 2 is the squeeze: it's due Dec 2, two weeks after the demo and over Thanksgiving week. The ward pilot comes after it, on Dec 6 and Dec 13. Milestones 0–2 are the proposal's P0 deliverable; admin and broadcast are a P1 goal for after December. Milestone 3 (texts) was added on Nov 18, after the project gained hours; it comes after the MVP, so it can't delay it.
+The build window runs from Oct 26 to the second pilot Sunday, Dec 13. The proposal budgeted 20–25 hours. Milestone 1 is now estimated at 17.5–19 h and Milestone 2 at about 14 h plus deployment, so the plan runs at least 6.5 h over budget. I'll cover the overrun with my own time (see the [Milestone 1 capacity check](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestone/2)). Milestone 2 is the squeeze: it's due Dec 2, two weeks after the demo and over Thanksgiving week. The ward pilot comes after it, on Dec 6 and Dec 13. Milestones 0–2 are the proposal's P0 deliverable; admin and broadcast are a P1 goal for after December. Milestone 3 (texts) was added on Nov 18, after the project gained hours; it comes after the MVP, so it can't delay it.
 
 | Milestone | What works when it's done | Depends on |
 |---|---|---|
