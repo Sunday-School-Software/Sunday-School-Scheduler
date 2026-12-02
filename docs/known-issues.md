@@ -36,13 +36,6 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Workaround:** none needed for the demo or the pilot. Asking Cognito on every request would end the session at once, but it makes every request slower and counts against Cognito's request limits.
 - **Tracked in:** [#77].
 
-### `npm install` reports vulnerability warnings
-
-- **What happens:** with the current lockfiles, `npm audit` reports about 26 moderate advisories in both `api` and `web`, plus a critical `cross-spawn` advisory in each and a high `ws` advisory in `web`. They come from development tools and their dependencies, including Jest, ESLint, `typescript-eslint` and Vite. The exact counts and severities can change as npm's advisory database changes.
-- **When it bites:** when you install dependencies by following the [quick start](setup.md).
-- **Workaround:** these advisories are in development dependencies; `npm audit --omit=dev` finds none, so they don't affect the packages the app runs with. Don't run `npm audit fix --force`: it can make breaking changes, including the Jest downgrade reported in [#116].
-- **Tracked in:** [#116], which answers [#85].
-
 ## Open bugs
 
 ### A teacher added by name gets a second Person when they sign up
@@ -71,7 +64,5 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 [#50]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50
 [#77]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/77
 [#79]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/79
-[#85]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/85
 [#86]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/86
 [#91]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/91
-[#116]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/116
