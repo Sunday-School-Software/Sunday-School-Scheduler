@@ -5,7 +5,7 @@
 | **Authors** | Hyrum Kammerman |
 | **Reviewers** | [who reviewed it — a teammate, the instructor, a design-review partner] |
 | **Status** | In review |
-| **Last updated** | 2026-11-22 |
+| **Last updated** | 2026-12-01 |
 | **Links** | [Proposal](https://docs.google.com/document/d/19jYz_kN3rfb-afqCQExlSvgMchcfi33fQDmuWVzpjow/edit?usp=sharing) · [Repository](https://github.com/Sunday-School-Software/Sunday-School-Scheduler) · [Issue tracker](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues) |
 
 ## Revision history
@@ -28,6 +28,7 @@ Details for each revision are in the commit messages (`git log docs/design.md`).
 | 2026-11-18 | Hyrum Kammerman | §4: Terraform creates the server, and shell access goes through Session Manager instead of SSH |
 | 2026-11-20 | Hyrum Kammerman | §4: Terraform also creates the domain's DNS record and installs Caddy |
 | 2026-11-21 | Hyrum Kammerman | §4: Terraform also verifies the domain in SES, and the role can send email only from it |
+| 2026-12-01 | Hyrum Kammerman | The ward pilot moved to Dec 6 and Dec 13, after Milestone 2; it includes the president and one teacher (§2, §7, §8) |
 | 2026-11-22 | Hyrum Kammerman | §4: the Email Service's `email()` takes a subject |
 | 2026-11-30 | Hyrum Kammerman | §4: the API row lists 404, for assigning to a missing class or person, and the User Service has `listPeople()` |
 | 2026-11-30 | Hyrum Kammerman | §4: the User Service has `findById()`, for the emails to teachers who are assigned or replaced |
@@ -53,7 +54,7 @@ Sunday School Scheduler is a web app that helps a Sunday School presidency in Th
 - Other organizations (Relief Society, Elders' Quorum, Primary). The data model is Sunday School–specific.
 - More than one ward. There is no multi-tenant separation in the MVP.
 - Lesson-plan and content sharing between teachers.
-- SMS in the MVP. Milestone 2 is email only; texts come in Milestone 3, after the pilot (see §6).
+- SMS in the MVP. Milestone 2 is email only; texts come in Milestone 3, after the MVP (see §6).
 - Importing members from Member Tools or other Church systems. People sign up, and leader roles are added by hand until admin functionality is implemented.
 
 ## 3. System-context diagram
@@ -337,11 +338,11 @@ classDiagram
 
 | Risk or question | Why it matters | Owner | How we'll find out, and by when |
 |---|---|---|---|
-| The single EC2 instance goes down during the pilot. | Nobody can sign in or respond on a Sunday morning. | Hyrum | Script the setup as part of deployment so the instance can be rebuilt; deploy by Nov 22, right after the Nov 18 demo, so the app runs on EC2 for a week before the Nov 29 pilot. |
-| SES sandbox only sends to verified addresses. | Real teachers get no email until AWS grants production access. | Hyrum | Request production access by Nov 18 (it needs no code), so there is time to resubmit if it is denied before the Nov 29 pilot. |
+| The single EC2 instance goes down during the pilot. | Nobody can sign in or respond on a Sunday morning. | Hyrum | Script the setup as part of deployment so the instance can be rebuilt; deploy by Nov 22, right after the Nov 18 demo, so the app runs on EC2 for two weeks before the Dec 6 pilot. |
+| SES sandbox only sends to verified addresses. | Real teachers get no email until AWS grants production access. | Hyrum | Request production access by Nov 18 (it needs no code), so there is time to resubmit if it is denied before the Dec 6 pilot. |
 | Two people edit the same class at once. | A lost update could show a class as covered when it isn't. | Hyrum | Teachers' own responses use conditional writes in Milestone 1. Safe leader edits to classes and assignments are on the roadmap; the pilot has one leader editing, so watch for lost updates during the pilot. |
 | DynamoDB keys for relational data. | A poor key design makes the 4-Sunday view slow or awkward. | Hyrum | Write down the access patterns ([data-model.md](data-model.md)) and create the tables in Milestone 1, by Nov 18. |
-| Collecting contact information ethically. | Church member data has usage policies, and phone numbers (Milestone 3) are more personal than email. | Hyrum | Check Member Tools policies and include only people who agree, before the pilot. Only a person can add their own phone number. |
+| Collecting contact information ethically. | Church member data has usage policies, and phone numbers (Milestone 3) are more personal than email. | Hyrum | Check Member Tools policies and include only people who agree. The pilot includes the Sunday School president and one teacher, who both agreed. The president can add other teachers by name only, with no email, and a teacher who wants email signs up with their own. Only a person can add their own phone number. |
 | Toll-free registration isn't approved in time. | Approval can take up to 15 business days, so Milestone 3 can't send a text until it comes through. | Hyrum | Publish the privacy policy and terms pages the registration requires and submit it by Nov 20. If it's denied, fix what it names and resubmit. If it isn't approved by Dec 10, ship Milestone 3 with texts turned off. |
 | A person who chose text stops getting messages. | A failed or blocked text means they aren't notified, since they get no email. | Hyrum | Treat a failed text like a failed email (§4 step 7), and test it. After STOP, fall back to email if there's an address. |
 | Will teachers use this rather than texts? | The value depends on teachers responding in the app. | Hyrum | Interview 1–2 other teachers by Nov 18. |
@@ -350,13 +351,13 @@ classDiagram
 
 The live plan is the repo's [milestones page](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestones). If this table and the milestones page disagree, the milestones page is right.
 
-The build window runs from Oct 26 to the second pilot Sunday, Dec 6. The proposal budgeted 20–25 hours. Milestone 1 is now estimated at 17.5–19 h and Milestone 2 at about 14 h plus deployment, which isn't sized yet, so the plan runs at least 6.5 h over budget. I'll cover the overrun with my own time (see the [Milestone 1 capacity check](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestone/2)). Milestone 2 is the squeeze: everything the pilot needs must be live by Nov 28, ten days after the demo and over Thanksgiving week. Milestones 0–2 are the proposal's P0 deliverable; admin and broadcast are a P1 goal for after December. Milestone 3 (texts) was added on Nov 18, after the project gained hours; it comes after the pilot, so it can't delay the MVP.
+The build window runs from Oct 26 to the second pilot Sunday, Dec 13. The proposal budgeted 20–25 hours. Milestone 1 is now estimated at 17.5–19 h and Milestone 2 at about 14 h plus deployment, which isn't sized yet, so the plan runs at least 6.5 h over budget. I'll cover the overrun with my own time (see the [Milestone 1 capacity check](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestone/2)). Milestone 2 is the squeeze: it's due Dec 2, two weeks after the demo and over Thanksgiving week. The ward pilot comes after it, on Dec 6 and Dec 13. Milestones 0–2 are the proposal's P0 deliverable; admin and broadcast are a P1 goal for after December. Milestone 3 (texts) was added on Nov 18, after the project gained hours; it comes after the MVP, so it can't delay it.
 
 | Milestone | What works when it's done | Depends on |
 |---|---|---|
 | Milestone 0: Walking Skeleton · no date · not estimated | **Local setup:** the code needed to test, lint and run the project locally (the API and UI scaffolds, the test setup and the setup guide). Epic: [Walking Skeleton](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/22). | — |
 | Milestone 1: Thinnest Slice · Nov 18 · ~17.5–19 h | **Nov 18 demo:** a teacher logs in, sees their hand-seeded assignments for the next 4 Sundays, confirms one, and sees it marked confirmed. It runs locally against the real Cognito pool and DynamoDB tables. The API rejects changes to others' assignments, and the UI shows the DB-down error. Epics: [Data in DynamoDB](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/27), [Sign-in with Cognito](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/28), [Teacher confirms a lesson](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/29). | Milestone 0 |
-| Milestone 2: MVP Complete · Dec 2 · ~14 h + deployment | **MVP:** the app is deployed on EC2 behind Caddy. Leaders build the 4-Sunday schedule and get an email for every teacher response (the teacher sees a warning if the email fails). Teachers without accounts are covered, SES production access is approved, and the ward runs the pilot starting Nov 29 (the proposal's success criterion). Epics: [Deploy to EC2 behind Caddy](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/30), [Leaders hear about every response](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/47), [Leaders build the schedule](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/48), [Teachers outside the app](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/49), [Ward pilot](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50). | Milestone 1 |
+| Milestone 2: MVP Complete · Dec 2 · ~14 h + deployment | **MVP:** the app is deployed on EC2 behind Caddy. Leaders build the 4-Sunday schedule and get an email for every teacher response (the teacher sees a warning if the email fails). Teachers without accounts are covered and SES production access is approved, so the ward can run the pilot on Dec 6 and Dec 13 (the proposal's success criterion, tracked outside the milestone in [Ward pilot](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50)). Epics: [Deploy to EC2 behind Caddy](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/30), [Leaders hear about every response](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/47), [Leaders build the schedule](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/48), [Teachers outside the app](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/49). | Milestone 1 |
 | Milestone 3: Notifications by text · Dec 10 · ~10–15 h | **Texts:** a signed-in person can choose to get notifications by text instead of email, after agreeing to receive texts. Leaders who chose text get a text for every teacher response, and teachers who chose text get one when they're assigned. The app's toll-free number is registered. | Milestone 2, and an approved toll-free registration |
 | Beyond December · ~3–4 h | **Admin and broadcast:** an admin creates accounts and sets roles; a leader messages all teachers at once. Safe concurrent edits for leaders are also deferred; see §7. | Milestone 2 |
 
