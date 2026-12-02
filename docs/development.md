@@ -137,7 +137,7 @@ The API uses the same settings to check the access token on every request except
 
 ## The seed data
 
-Until leaders can build the schedule in the app (Milestone 2), the data comes from a seed script. `npm run seed` creates:
+For local development, a seed script loads made-up data. `npm run seed` creates:
 
 - Two made-up teachers, **Teacher A** (`teacher.a@example.com`) and **Teacher B** (`teacher.b@example.com`). Each is a Person in the table and a user in the Cognito pool, linked by the user's ID.
 - A Gospel Doctrine class taught by Teacher A and a Youth Sunday School class taught by Teacher B on each of the next 4 Sundays, counting today if it's a Sunday.

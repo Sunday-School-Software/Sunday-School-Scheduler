@@ -1,24 +1,10 @@
 # Known issues
 
-What doesn't work yet, as of Milestone 1. Each entry says what happens, when it bites, any workaround, and the issue that tracks it. If you hit something that isn't here, please [open a bug report](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/new/choose).
+What doesn't work yet, as of Milestone 2. Each entry says what happens, when it bites, any workaround, and the issue that tracks it. If you hit something that isn't here, please [open a bug report](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/new/choose).
 
 ## Throwaway corners
 
 These are temporary on purpose. Don't build on them as if they were the real thing.
-
-### Data and accounts come from a seed script
-
-- **What happens:** there's no way to create classes or assign teachers in the app. People can sign up. If a leader already added their email, the new account gets that person and their assignments; otherwise it starts as a teacher with no assignments. The seed script creates two made-up teachers (with `example.com` addresses), their Cognito accounts, classes on the next 4 Sundays and pending assignments.
-- **When it bites:** whenever you want different classes or assignments.
-- **Workaround:** edit `api/src/db/seed.ts` and run `npm run seed` again (see [the seed data](development.md#the-seed-data)). Running it again doesn't create duplicates, and it resets every seeded assignment to pending.
-- **Tracked in:** [#34] (the seed script). Leaders building the schedule is [#48] (Milestone 2).
-
-### Leaders are emailed only if the table has one
-
-- **What happens:** confirming or requesting a substitute emails every leader with an email address, but the app can't add leaders yet. Sign-up makes teachers, and the seed script makes no leaders. With no leader to email, the response is still saved, and the dashboard warns that the presidency wasn't emailed.
-- **When it bites:** every response, until a leader is in the table. Locally, the email also fails while `EMAIL_FROM` is blank.
-- **Workaround:** add a leader Person to the table by hand, with role `leader` and an email, keyed as in the [data model](data-model.md).
-- **Tracked in:** [#48] (leaders adding people). The emails themselves are [#47].
 
 ### "The next 4 Sundays" is a 28-day window on the server's date
 
@@ -36,12 +22,12 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 
 ## Deliberate cuts
 
-### The app only runs locally
+### Leader roles are set by hand
 
-- **What happens:** there's no hosted copy yet. You run the API and UI on your own machine, and they still need the real Cognito pool and DynamoDB tables in AWS.
-- **When it bites:** you can't send someone a link to try it.
-- **Workaround:** follow the [quick start](setup.md).
-- **Tracked in:** [#30] (Milestone 2).
+- **What happens:** there's no admin screen yet. Everyone who signs up, and everyone a leader adds, is a teacher. Until someone is made a leader (or admin) by hand, nobody can build the schedule, and teachers' responses are saved without emailing anyone: the dashboard warns that the presidency wasn't emailed.
+- **When it bites:** setting up a new ward or presidency, and locally, where the seed script makes no leaders.
+- **Workaround:** in the table, change the Person's `role` to `leader` and the start of its `gsi1sk` from `teacher#` to `leader#` (see the [data model](data-model.md)).
+- **Tracked in:** [admin on the roadmap](roadmap.md#5-admin-accounts-and-roles-in-the-app-planned).
 
 ### Signing out doesn't stop a copied token from working
 
@@ -51,6 +37,13 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Tracked in:** [#77].
 
 ## Open bugs
+
+### A teacher added by name gets a second Person when they sign up
+
+- **What happens:** a new account links to an existing Person only by email. If a leader added a teacher by name only and then the teacher signs up, the account gets a new teacher Person with no assignments, and the leader's list shows the name twice.
+- **When it bites:** when a teacher signs up after a leader added them without an email. No screen can add an email to an existing Person.
+- **Workaround:** have the teacher sign up first, then assign their account. If it already happened, reassign their classes to the new Person and delete the old one from the table. Reassigning resets each class to pending and emails them, so record their response again if they'd already confirmed.
+- **Tracked in:** no issue yet. The pilot works around it ([#50]).
 
 ### `npm install` reports vulnerabilities
 
@@ -73,12 +66,9 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Workaround:** press Tab to move back down to the card.
 - **Tracked in:** [#91].
 
-[#30]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/30
-[#34]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/34
 [#40]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/40
 [#41]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/41
-[#47]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/47
-[#48]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/48
+[#50]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50
 [#77]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/77
 [#79]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/79
 [#85]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/85

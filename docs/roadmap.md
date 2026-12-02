@@ -1,6 +1,6 @@
 # Roadmap
 
-The MVP is [Milestone 2: MVP Complete](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestone/3), due Dec 2, 2026. It covers what the ward pilot on Nov 29 and Dec 6 needs: teachers confirm lessons or ask for a substitute, leaders build the 4-Sunday schedule and get an email for every response, teachers without accounts are covered, and the app runs on EC2 behind Caddy. This page is what comes after that.
+The MVP is [Milestone 2: MVP Complete](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestone/3), due Dec 2, 2026. It covers what the ward pilot on Dec 6 and Dec 13 needs: teachers confirm lessons or ask for a substitute, leaders build the 4-Sunday schedule and get an email for every response, teachers without accounts are covered, and the app runs on EC2 behind Caddy. This page is what comes after that.
 
 For current work, the [milestones page](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/milestones) and the [project board](https://github.com/orgs/Sunday-School-Software/projects/2) are the live plan. This page was written in November 2026, before the pilot. What the pilot teaches us may change the order.
 
