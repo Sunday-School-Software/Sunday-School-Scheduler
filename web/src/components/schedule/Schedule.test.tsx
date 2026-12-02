@@ -67,11 +67,11 @@ function renderSchedule() {
 }
 
 beforeEach(() => {
-  sessionStorage.setItem(TOKEN_KEY, "token-123");
+  localStorage.setItem(TOKEN_KEY, "token-123");
 });
 
 afterEach(() => {
-  sessionStorage.clear();
+  localStorage.clear();
   globalThis.fetch = originalFetch;
 });
 
