@@ -60,4 +60,5 @@ Hours logged as I work, starting 11/18/2026.
 | 12/1/2026 | Let leaders record a response from the schedule (#114): the modal a class opens now has Confirm and Request a substitute buttons for each teacher, offering only the answers that differ from the current status, and the grid shows the new status and coverage without a reload; the API's message shows in the modal if it refuses, with presenter tests for a recorded response and an error. Had it reviewed | 0.5 |
 | 12/1/2026 | Linked a new account to the person a leader already added (#115): on a new account's first request, the person with the same email gets the account instead of a second person being made; a person who already has an account is never relinked, and two first requests at once still give one person, with tests for each case | 0.5 |
 | 12/1/2026 | Set up a local demo environment for UI testing: started DynamoDB Local and cognito-local, created and seeded the development table, made Teacher A a leader, and started the API and Vite dev server | 0.25 |
-| **Total** | | **17** |
+| 12/1/2026 | Explained the npm install warnings (#116): updated the known-issues entry with the current audit findings, linked it from both install steps and troubleshooting, and confirmed `npm audit --omit=dev` finds no production advisories | 1 |
+| **Total** | | **18** |

@@ -53,7 +53,7 @@ The commands are for a Unix shell, such as the one on macOS or Linux. On Windows
    cp .env.example .env
    ```
 
-   **Checkpoint:** `npm install` ends with `added ... packages`. The vulnerabilities it reports are [known](known-issues.md#npm-install-reports-vulnerabilities) and safe to ignore.
+   **Checkpoint:** `npm install` ends with `added ... packages`. Its development-tool vulnerability warnings are [known](known-issues.md#npm-install-reports-vulnerability-warnings); they don't affect the app's runtime dependencies.
 
 5. **Create the table**, in the same terminal:
 
@@ -112,7 +112,7 @@ The commands are for a Unix shell, such as the one on macOS or Linux. On Windows
    npm run dev
    ```
 
-   **Checkpoint:** it prints `Local:   http://localhost:5173/`.
+   **Checkpoint:** `npm install` ends with `added ... packages`; its development-tool vulnerability warnings are [known](known-issues.md#npm-install-reports-vulnerability-warnings). Then `npm run dev` prints `Local:   http://localhost:5173/`.
 
 10. **Sign in.** Open http://localhost:5173 and sign in as `teacher.a@example.com` with your `SEED_PASSWORD`.
 
@@ -135,6 +135,7 @@ To try signing up, click **Sign up** on the sign-in screen. cognito-local doesn'
 - **`docker run` says it cannot connect to the Docker daemon, or permission denied.** Docker isn't running, or your user can't use it. Start Docker Desktop (or the Docker service on Linux) and try again. On Linux, follow Docker's [steps to run it without sudo](https://docs.docker.com/engine/install/linux-postinstall/).
 - **`docker run` says the port is already allocated.** Something else is using port 8000 or 9229, often an earlier copy of the same container. `docker ps` lists the running containers; stop the old one with `docker stop <container ID>`.
 - **`npm install` fails.** Check that you're in the right folder: the API and the UI each have their own `package.json`, so install from `api/` for the API and from `web/` for the UI. Then check `node --version` (above).
+- **`npm install` finishes but reports vulnerability warnings.** These are in development tools and are [documented here](known-issues.md#npm-install-reports-vulnerability-warnings); `npm audit --omit=dev` finds no production dependency advisories. Don't run `npm audit fix --force`, which can make breaking changes.
 - **A command says `Couldn't connect to DynamoDB at http://localhost:8000` or `Couldn't connect to Cognito at http://localhost:9229`.** DynamoDB Local (step 2) or cognito-local (step 3) isn't running, or isn't on that port. Start it and run the command again.
 - **`npm run seed` says the table doesn't exist.** DynamoDB Local forgets the table when it stops. Run step 5 again, then `npm run seed`.
 - **`npm run seed` says `User Pool local_... not found`.** `COGNITO_USER_POOL_ID` in `api/.env` doesn't match the ID step 6 printed. Run step 6 again and copy the ID it prints.
