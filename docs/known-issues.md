@@ -42,8 +42,8 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 
 - **What happens:** a new account links to an existing Person only by email. If a leader added a teacher by name only and then the teacher signs up, the account gets a new teacher Person with no assignments, and the leader's list shows the name twice.
 - **When it bites:** when a teacher signs up after a leader added them without an email. No screen can add an email to an existing Person.
-- **Workaround:** have the teacher sign up first, then assign their account. If it already happened, reassign their classes to the new Person and delete the old one from the table.
-- **Tracked in:** [#50] (the pilot works around it).
+- **Workaround:** have the teacher sign up first, then assign their account. If it already happened, reassign their classes to the new Person and delete the old one from the table. Reassigning resets each class to pending and emails them, so record their response again if they'd already confirmed.
+- **Tracked in:** no issue yet. The pilot works around it ([#50]).
 
 ### `npm install` reports vulnerabilities
 
