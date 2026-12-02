@@ -45,13 +45,6 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Workaround:** have the teacher sign up first, then assign their account. If it already happened, reassign their classes to the new Person and delete the old one from the table. Reassigning resets each class to pending and emails them, so record their response again if they'd already confirmed.
 - **Tracked in:** no issue yet. The pilot works around it ([#50]).
 
-### `npm install` reports vulnerabilities
-
-- **What happens:** `npm install` reports 47 vulnerabilities in `api` and 51 in `web` (moderate and high).
-- **When it bites:** every install, when you follow the [quick start](setup.md).
-- **Workaround:** safe to ignore for local development. All of them come from three file-matching libraries (picomatch, glob, minimatch) inside the development tools (Jest, ESLint, Vite). `npm audit --omit=dev` finds none in the packages the app runs with. Don't run `npm audit fix --force`: it makes breaking upgrades.
-- **Tracked in:** [#85].
-
 ### The dashboard is cut off on narrow screens
 
 - **What happens:** on phone and small tablet widths, the right edge of the page (the Sign out link and the right side of each assignment card) is cut off.
@@ -71,6 +64,5 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 [#50]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50
 [#77]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/77
 [#79]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/79
-[#85]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/85
 [#86]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/86
 [#91]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/91
