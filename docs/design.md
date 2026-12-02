@@ -5,7 +5,7 @@
 | **Authors** | Hyrum Kammerman |
 | **Reviewers** | [who reviewed it — a teammate, the instructor, a design-review partner] |
 | **Status** | In review |
-| **Last updated** | 2026-12-01 |
+| **Last updated** | 2026-12-02 |
 | **Links** | [Proposal](https://docs.google.com/document/d/19jYz_kN3rfb-afqCQExlSvgMchcfi33fQDmuWVzpjow/edit?usp=sharing) · [Repository](https://github.com/Sunday-School-Software/Sunday-School-Scheduler) · [Issue tracker](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues) |
 
 ## Revision history
@@ -32,6 +32,7 @@ Details for each revision are in the commit messages (`git log docs/design.md`).
 | 2026-11-30 | Hyrum Kammerman | §4: the API row lists 404, for assigning to a missing class or person, and the User Service has `listPeople()` |
 | 2026-11-30 | Hyrum Kammerman | §4: the User Service has `findById()`, for the emails to teachers who are assigned or replaced |
 | 2026-12-01 | Hyrum Kammerman | The ward pilot moved to Dec 6 and Dec 13, after Milestone 2; it includes the president and one teacher (§2, §7, §8) |
+| 2026-12-02 | Hyrum Kammerman | §4: the component diagram lists every Auth and User Service call the API makes; the sequence diagram and core flow show the ownership check as part of `update()`'s conditional write (403), and a leader records a response through a separate route |
 
 ---
 
@@ -127,8 +128,8 @@ flowchart LR
     eum["AWS End User Messaging"]
 
     ui -->|"HTTPS JSON + JWT → JSON"| api
-    api -->|"register(), login(), logout() → JWT<br/>verify(jwt) → user_id"| auth
-    api -->|"create(), linkAccount(), findByUserId(),<br/>listLeaders() → Person, role, emails"| user
+    api -->|"register(), verifyEmail(), resendCode(),<br/>login(), logout() → JWT<br/>verify(jwt) → user_id<br/>profile(jwt) → email, name"| auth
+    api -->|"create(), linkAccount(), findById(),<br/>findByUserId(), listLeaders(),<br/>listPeople() → Person, role, emails"| user
     api -->|"createClass(), assign(), reassign(),<br/>listAssignments(), listSchedule(),<br/>update() → result or error"| cls
     api -->|"email(addresses, subject, message) → error/OK"| email
     auth -->|"auth requests, signing keys → tokens"| cognito
@@ -153,8 +154,8 @@ One EC2 instance, in the same AWS account as Cognito, DynamoDB and SES, runs Cad
 1. The signed-in teacher opens the dashboard.
 2. UI → API `GET /assignments`. The API identifies the caller with `verify(jwt)` → user_id and `findByUserId(user_id)` → Person and role.
 3. API → Class Service `listAssignments(person_id, next 4 Sundays)`. The UI renders the dashboard.
-4. The teacher clicks **Confirm**. UI → API `PUT /assignments/{class}`. The API identifies the caller again and checks that the assignment is theirs (or that they're a leader).
-5. API → Class Service `update(class, person, status)`, a conditional write that returns OK.
+4. The teacher clicks **Confirm**. UI → API `PUT /assignments/{class}`. The API identifies the caller again; the route only ever uses the caller's own person. (A leader records a response for someone else through a different route, `PUT /classes/{class}/assignments/{person}`.)
+5. API → Class Service `update(class, person, status)`, a conditional write that succeeds only if the caller is assigned to the class, so that is the ownership check. If they aren't, the write changes nothing and the API returns 403, with no email.
 6. API → User Service `listLeaders()`, then Email Service `email(addresses, subject, message)` through SES. From Milestone 3, leaders who chose text get `text(phoneNumbers, message)` from the SMS Service instead.
 7. The API returns success and the UI shows a success message. If SES (or, from Milestone 3, End User Messaging) fails after the save, the API still returns 200 and the UI warns that the presidency wasn't notified.
 
@@ -194,10 +195,17 @@ sequenceDiagram
     UI-->>-T: renders dashboard
     T->>+UI: clicks Confirm
     UI->>+API: PUT /assignments/{class} (JWT)
-    Note over API,User: verify(jwt) and findByUserId() as above,<br/>then check: a teacher may change only their own assignment
+    Note over API,User: verify(jwt) and findByUserId() as above
     API->>+Class: update(class, person, status)
-    Class->>DB: conditional update
-    alt DB write succeeds
+    Class->>DB: conditional update (only if the caller is assigned)
+    alt caller isn't assigned
+        activate DB
+        DB-->>-Class: condition failed
+        Class-->>-API: nothing
+        API-->>UI: 403 not saved
+        UI-->>T: error message
+    else DB write succeeds
+        activate Class
         activate DB
         DB-->>-Class: OK
         Class-->>-API: OK
