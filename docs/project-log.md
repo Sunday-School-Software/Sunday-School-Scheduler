@@ -62,4 +62,5 @@ Hours logged as I work, starting 11/18/2026.
 | 12/1/2026 | Set up a local demo environment for UI testing: started DynamoDB Local and cognito-local, created and seeded the development table, made Teacher A a leader, and started the API and Vite dev server | 0.25 |
 | 12/1/2026 | Explained the npm install warnings (#116): added the current audit guidance to the setup guide and linked it from both install steps and troubleshooting; confirmed `npm audit --omit=dev` finds no production advisories | 0.25 |
 | 12/1/2026 | Kept sign-in shared across tabs by storing the access token in local storage and clearing open tabs on sign-out; added tests for a new tab, cross-tab sign-out and expired tokens, and updated the development guide | 0.25 |
-| **Total** | | **17.5** |
+| 12/2/2026 | Brought the design doc's §4 diagrams up to date with the code (#146): the component diagram lists every Auth and User Service call the API makes, the sequence diagram and core flow show the ownership check as the conditional write in `update()` (403 when the caller isn't assigned), and a leader records a response through its own route; added a revision row and re-exported the PDF | 0.25 |
+| **Total** | | **17.75** |
