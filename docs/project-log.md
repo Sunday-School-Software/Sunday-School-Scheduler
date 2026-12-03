@@ -28,7 +28,7 @@ These entries, through 11/17/2026, were reconstructed by AI from the repo's comm
 | 11/14/2026 | Verified the caller's token on every API request | 0.5 |
 | 11/16/2026 | Built the login screen, the API route that lists a teacher's assignments for the next 4 Sundays (503 when DynamoDB is down), the teacher dashboard, the API route that confirms an assignment, and the dashboard's confirm and request-a-substitute buttons | 7 |
 | 11/17/2026 | Revised the communication norms, started this log | 0.5 |
-| **Total** | | **10.25** |
+| **Total** | | **35.5** |
 
 ## Logged hours
 
