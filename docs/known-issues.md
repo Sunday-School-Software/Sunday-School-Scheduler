@@ -45,13 +45,6 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Workaround:** have the teacher sign up first, then assign their account. If it already happened, reassign their classes to the new Person and delete the old one from the table. Reassigning resets each class to pending and emails them, so record their response again if they'd already confirmed.
 - **Tracked in:** [#143]. The pilot works around it ([#50]).
 
-### The dashboard is cut off on narrow screens
-
-- **What happens:** on phone and small tablet widths, the right edge of the page (the Sign out link and the right side of each assignment card) is cut off.
-- **When it bites:** on a phone, or in a narrow browser window.
-- **Workaround:** scroll sideways.
-- **Tracked in:** [#86].
-
 ### Keyboard focus is lost after answering
 
 - **What happens:** after you confirm or ask for a substitute with the keyboard, the button you pressed goes away and focus jumps to the top of the page.
@@ -59,11 +52,28 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Workaround:** press Tab to move back down to the card.
 - **Tracked in:** [#91].
 
+## Security review findings
+
+Low-risk findings from code reviews that haven't been fixed yet.
+
+### Every account counts as email-verified when `COGNITO_ENDPOINT` is set
+
+- **What happens:** cognito-local never marks an email as verified, so when `COGNITO_ENDPOINT` is set the API treats every account's email as verified ([`api/src/services/auth.ts`](../api/src/services/auth.ts)). Linking a new account to an existing Person by email relies on that check.
+- **When it bites:** only if `COGNITO_ENDPOINT` were set on a real deployment. It's meant for local development only, and the deployment doesn't set it.
+- **Workaround:** never set `COGNITO_ENDPOINT` outside local development.
+- **Tracked in:** no issue yet.
+
+### The app client doesn't limit which attributes users can change
+
+- **What happens:** the Cognito app client ([`api/src/auth/userPool.ts`](../api/src/auth/userPool.ts)) has no `WriteAttributes` list, so a signed-in user can change any writable attribute on their own account through Cognito directly, not just through the app.
+- **When it bites:** not in normal use. Changing an email through Cognito marks it unverified, and the API won't link an unverified email to a Person. Pinning the list is defense in depth.
+- **Workaround:** none needed.
+- **Tracked in:** no issue yet.
+
 [#40]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/40
 [#41]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/41
 [#50]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50
 [#77]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/77
 [#79]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/79
-[#86]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/86
 [#91]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/91
 [#143]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/143
