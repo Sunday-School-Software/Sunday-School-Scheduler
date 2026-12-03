@@ -65,9 +65,9 @@ Deployment moved from Milestone 1 to Milestone 2, but it's still part of the MVP
 ### 7. Notifications by text (Planned)
 
 - **What a user could do:** choose to get assignment and response notifications by text instead of email.
-- **Why it isn't in the MVP:** carriers require a registered number first, and approval can take up to 15 business days, too late for the pilot. It's [Milestone 3](design.md#8-implementation-plan), due Dec 10, after the MVP ([design §6](design.md#decision-add-texts-through-aws-end-user-messaging-after-the-mvp)).
+- **Why it isn't in the MVP:** carriers require a registered number first, and approval can take up to 15 business days, too late for the pilot. It was planned as [Milestone 3](design.md#8-implementation-plan), due Dec 10, but the registration hasn't been submitted, so texts come after December ([design §6](design.md#decision-add-texts-through-aws-end-user-messaging-after-the-mvp)).
 - **What it needs first:** an approved toll-free registration, which needs public privacy policy and terms pages. Phone numbers on Person raise the contact-information concerns in [design §7](design.md#7-risks-and-open-questions).
-- **How to help:** if you've registered a toll-free number for texts before, comment on the Milestone 3 issues. If you're a teacher or leader, say whether you'd switch to texts.
+- **How to help:** if you've registered a toll-free number for texts before, open an issue to share what the registration needed. If you're a teacher or leader, say whether you'd switch to texts.
 
 ## Later
 
@@ -93,7 +93,7 @@ These are out of scope ([design §2](design.md#2-goals-and-non-goals)). If you t
 - Other organizations (Relief Society, Elders' Quorum, Primary). The data model is Sunday School–specific.
 - More than one ward. There's no multi-tenant separation.
 - Lesson-plan and content sharing between teachers.
-- SMS notifications in the MVP. The MVP is email only; texts come after it (see item 6).
+- SMS notifications in the MVP. The MVP is email only; texts come after it (see item 7).
 - Importing members from Member Tools or other Church systems.
 
 If you think a non-goal should change, open an issue that explains the problem it would solve and who has it. The maintainer makes the final call and explains why in the thread ([communication norms](communication-norms.md#making-decisions)).

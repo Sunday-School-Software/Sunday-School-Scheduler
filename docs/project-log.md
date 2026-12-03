@@ -28,7 +28,7 @@ These entries, through 11/17/2026, were reconstructed by AI from the repo's comm
 | 11/14/2026 | Verified the caller's token on every API request | 0.5 |
 | 11/16/2026 | Built the login screen, the API route that lists a teacher's assignments for the next 4 Sundays (503 when DynamoDB is down), the teacher dashboard, the API route that confirms an assignment, and the dashboard's confirm and request-a-substitute buttons | 7 |
 | 11/17/2026 | Revised the communication norms, started this log | 0.5 |
-| **Total** | | **10.25** |
+| **Total** | | **35.5** |
 
 ## Logged hours
 
@@ -63,4 +63,5 @@ Hours logged as I work, starting 11/18/2026.
 | 12/1/2026 | Explained the npm install warnings (#116): added the current audit guidance to the setup guide and linked it from both install steps and troubleshooting; confirmed `npm audit --omit=dev` finds no production advisories | 0.25 |
 | 12/1/2026 | Kept sign-in shared across tabs by storing the access token in local storage and clearing open tabs on sign-out; added tests for a new tab, cross-tab sign-out and expired tokens, and updated the development guide | 0.25 |
 | 12/2/2026 | Brought the design doc's §4 diagrams up to date with the code (#146): the component diagram lists every Auth and User Service call the API makes, the sequence diagram and core flow show the ownership check as the conditional write in `update()` (403 when the caller isn't assigned), and a leader records a response through its own route; added a revision row and re-exported the PDF | 0.25 |
-| **Total** | | **17.75** |
+| 12/2/2026 | Wrote the retrospective and fixed some other inconsistincies in the docs (#152). | 1 |
+| **Total** | | **18.75** |
