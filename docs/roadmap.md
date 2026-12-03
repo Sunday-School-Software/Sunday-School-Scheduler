@@ -43,8 +43,8 @@ Deployment moved from Milestone 1 to Milestone 2, but it's still part of the MVP
 
 - **What a user loses:** a class belongs to one Sunday, so a leader creates Gospel Doctrine once for each Sunday instead of once for all of them.
 - **Why it was cut:** time. Creating a class four times is fine for the pilot. Cut from [#48](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/48).
-- **What it needs first:** creating a class from the schedule ([#106](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/106)).
-- **How to help:** open an issue to agree on the approach (for example, a "repeat for the next N Sundays" option that creates one Class per date), then build it once #106 is merged.
+- **What it needs first:** nothing. Creating a class from the schedule ([#106](https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/106)) is done, so this can start now.
+- **How to help:** open an issue to agree on the approach (for example, a "repeat for the next N Sundays" option that creates one Class per date), then build it on top of the create-class form.
 
 ## Next
 

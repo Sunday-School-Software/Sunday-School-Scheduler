@@ -45,13 +45,6 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Workaround:** have the teacher sign up first, then assign their account. If it already happened, reassign their classes to the new Person and delete the old one from the table. Reassigning resets each class to pending and emails them, so record their response again if they'd already confirmed.
 - **Tracked in:** [#143]. The pilot works around it ([#50]).
 
-### The dashboard is cut off on narrow screens
-
-- **What happens:** on phone and small tablet widths, the right edge of the page (the Sign out link and the right side of each assignment card) is cut off.
-- **When it bites:** on a phone, or in a narrow browser window.
-- **Workaround:** scroll sideways.
-- **Tracked in:** [#86].
-
 ### Keyboard focus is lost after answering
 
 - **What happens:** after you confirm or ask for a substitute with the keyboard, the button you pressed goes away and focus jumps to the top of the page.
@@ -64,6 +57,5 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 [#50]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50
 [#77]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/77
 [#79]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/79
-[#86]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/86
 [#91]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/91
 [#143]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/143
