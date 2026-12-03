@@ -52,24 +52,6 @@ These are temporary on purpose. Don't build on them as if they were the real thi
 - **Workaround:** press Tab to move back down to the card.
 - **Tracked in:** [#91].
 
-## Security review findings
-
-Low-risk findings from code reviews that haven't been fixed yet.
-
-### Every account counts as email-verified when `COGNITO_ENDPOINT` is set
-
-- **What happens:** cognito-local never marks an email as verified, so when `COGNITO_ENDPOINT` is set the API treats every account's email as verified ([`api/src/services/auth.ts`](../api/src/services/auth.ts)). Linking a new account to an existing Person by email relies on that check.
-- **When it bites:** only if `COGNITO_ENDPOINT` were set on a real deployment. It's meant for local development only, and the deployment doesn't set it.
-- **Workaround:** never set `COGNITO_ENDPOINT` outside local development.
-- **Tracked in:** no issue yet.
-
-### The app client doesn't limit which attributes users can change
-
-- **What happens:** the Cognito app client ([`api/src/auth/userPool.ts`](../api/src/auth/userPool.ts)) has no `WriteAttributes` list, so a signed-in user can change any writable attribute on their own account through Cognito directly, not just through the app.
-- **When it bites:** not in normal use. Changing an email through Cognito marks it unverified, and the API won't link an unverified email to a Person. Pinning the list is defense in depth.
-- **Workaround:** none needed.
-- **Tracked in:** no issue yet.
-
 [#40]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/40
 [#41]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/41
 [#50]: https://github.com/Sunday-School-Software/Sunday-School-Scheduler/issues/50
