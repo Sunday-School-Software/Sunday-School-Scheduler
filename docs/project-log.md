@@ -64,4 +64,5 @@ Hours logged as I work, starting 11/18/2026.
 | 12/1/2026 | Kept sign-in shared across tabs by storing the access token in local storage and clearing open tabs on sign-out; added tests for a new tab, cross-tab sign-out and expired tokens, and updated the development guide | 0.25 |
 | 12/2/2026 | Brought the design doc's §4 diagrams up to date with the code (#146): the component diagram lists every Auth and User Service call the API makes, the sequence diagram and core flow show the ownership check as the conditional write in `update()` (403 when the caller isn't assigned), and a leader records a response through its own route; added a revision row and re-exported the PDF | 0.25 |
 | 12/2/2026 | Wrote the retrospective and fixed some other inconsistincies in the docs (#152). | 1 |
-| **Total** | | **18.75** |
+| 12/4/2026 | Made the navbar span the full window width on desktop (#149) so the app name sits at the left edge and the page links and Sign out at the right, while it still wraps on a phone and the page content keeps its width; added a layout test | 0.25 |
+| **Total** | | **19** |

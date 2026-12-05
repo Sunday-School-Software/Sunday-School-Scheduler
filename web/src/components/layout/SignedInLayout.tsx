@@ -51,7 +51,7 @@ export default function SignedInLayout(props: Props) {
   return (
     <>
       <header className="border-b border-gray-300 dark:border-gray-700">
-        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
           <p className="text-lg font-bold">Sunday School Scheduler</p>
           <div className="flex flex-wrap items-center gap-2">
             {caller && isLeader(caller) && (
