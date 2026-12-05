@@ -1,7 +1,18 @@
 @import "tailwindcss";
+@import "@fontsource-variable/source-serif-4/wght.css";
+
+@theme {
+  /* Source Serif 4 is a readable text serif that pairs with the default sans-serif body text. */
+  --font-heading: "Source Serif 4 Variable", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+}
 
 @layer base {
   html {
     color-scheme: light dark;
+  }
+
+  h1,
+  h2 {
+    font-family: var(--font-heading);
   }
 }

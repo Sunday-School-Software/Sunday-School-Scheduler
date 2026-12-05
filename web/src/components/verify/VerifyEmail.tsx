@@ -59,7 +59,7 @@ export default function VerifyEmail(props: Props) {
 
   return (
     <main className="mx-auto w-full max-w-sm px-4 py-12">
-      <p className="text-lg font-bold">Sunday School Scheduler</p>
+      <p className="font-heading text-lg font-bold">Sunday School Scheduler</p>
       <h1 className="mt-6 text-2xl font-bold">Verify your email</h1>
       <p role="status" className="mt-4">
         {notice}

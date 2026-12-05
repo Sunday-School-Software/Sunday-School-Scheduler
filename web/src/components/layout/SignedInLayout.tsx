@@ -54,7 +54,7 @@ export default function SignedInLayout(props: Props) {
     <>
       <header className="border-b border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-gray-800">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-          <p className="text-lg font-bold">Sunday School Scheduler</p>
+          <p className="font-heading text-lg font-bold">Sunday School Scheduler</p>
           <div className="flex flex-wrap items-center gap-2">
             {caller && isLeader(caller) && (
               <nav aria-label="Pages" className="flex gap-1">
