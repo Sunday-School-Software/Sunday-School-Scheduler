@@ -110,18 +110,21 @@ describe("SignedInLayout", () => {
 
       expect(button).toHaveClass("sm:hidden");
       expect(button).toHaveAttribute("aria-expanded", "false");
-      expect(menu).toHaveClass("hidden", "sm:flex");
+      // Closed, the panel sits off the right edge and out of the tab order; from sm up it's a row.
+      expect(menu).toHaveClass("invisible", "translate-x-full", "sm:visible", "sm:static", "sm:translate-x-0");
       expect(menu).toContainElement(screen.getByRole("link", { name: "Schedule" }));
       expect(menu).toContainElement(screen.getByRole("button", { name: "Sign out" }));
 
       await user.click(button);
       expect(button).toHaveAttribute("aria-expanded", "true");
-      expect(menu).toHaveClass("flex");
-      expect(menu).not.toHaveClass("hidden");
+      // Open, it slides in from the right, with its links and Sign out on the right.
+      expect(menu).toHaveClass("visible", "translate-x-0", "right-0", "items-end", "transition-[translate,visibility]");
+      expect(menu).not.toHaveClass("invisible", "translate-x-full");
+      expect(screen.getByRole("navigation", { name: "Pages" })).toHaveClass("items-end");
 
       await user.click(button);
       expect(button).toHaveAttribute("aria-expanded", "false");
-      expect(menu).toHaveClass("hidden");
+      expect(menu).toHaveClass("invisible", "translate-x-full");
     });
 
     it("opens from the keyboard, and Escape closes it and puts focus back on the button", async () => {
@@ -135,7 +138,7 @@ describe("SignedInLayout", () => {
       expect(screen.getByRole("link", { name: "Schedule" })).toHaveFocus();
       await user.keyboard("{Escape}");
       expect(button).toHaveAttribute("aria-expanded", "false");
-      expect(menu).toHaveClass("hidden");
+      expect(menu).toHaveClass("invisible");
       expect(button).toHaveFocus();
     });
 
@@ -147,7 +150,7 @@ describe("SignedInLayout", () => {
 
       expect(screen.getByText("People page")).toBeInTheDocument();
       expect(button).toHaveAttribute("aria-expanded", "false");
-      expect(menu).toHaveClass("hidden");
+      expect(menu).toHaveClass("invisible");
       expect(screen.getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
       expect(screen.getByRole("link", { name: "People" })).toHaveClass("underline");
     });
@@ -158,7 +161,7 @@ describe("SignedInLayout", () => {
 
       expect(await screen.findByText("Assignments page")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Sign out" }).parentElement).not.toHaveClass("hidden");
+      expect(screen.getByRole("button", { name: "Sign out" }).parentElement).not.toHaveClass("invisible");
     });
   });
 });

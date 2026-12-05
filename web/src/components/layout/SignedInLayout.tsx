@@ -67,8 +67,10 @@ export default function SignedInLayout(props: Props) {
 
   return (
     <>
+      {/* overflow-x-clip hides the closed menu off the right edge without a sideways scrollbar,
+          while still letting the open menu hang below the header. */}
       <header
-        className="border-b border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-gray-800"
+        className="relative overflow-x-clip border-b border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-gray-800"
         onKeyDown={closeMenuOnEscape}
       >
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
@@ -89,18 +91,20 @@ export default function SignedInLayout(props: Props) {
               <span className="sr-only">Menu</span>
             </button>
           )}
-          {/* One copy of the links for both widths: below sm a leader's sit in a column that only
-              shows while the menu is open, and from sm up they're always a row. */}
+          {/* One copy of the links for both widths. Below sm a leader's slide in from the right as a
+              panel under the header while the menu is open; invisible keeps them out of the tab order
+              when closed, and transitioning it lets the panel finish sliding out first. From sm up
+              they're always a row. */}
           <div
             id={menuId}
             className={
               leader
-                ? `${menuOpen ? "flex" : "hidden"} w-full flex-col items-start gap-2 sm:flex sm:w-auto sm:flex-row sm:items-center`
+                ? `${menuOpen ? "visible translate-x-0" : "invisible translate-x-full"} absolute top-full right-0 z-10 flex w-56 flex-col items-end gap-2 rounded-bl-md border-b border-l border-gray-300 bg-gray-100 p-4 shadow-md transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none dark:border-gray-700 dark:bg-gray-800 sm:visible sm:static sm:w-auto sm:translate-x-0 sm:flex-row sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:transition-none dark:sm:bg-transparent`
                 : "flex items-center gap-2"
             }
           >
             {leader && (
-              <nav aria-label="Pages" className="flex flex-col items-start gap-1 sm:flex-row">
+              <nav aria-label="Pages" className="flex flex-col items-end gap-1 sm:flex-row">
                 <NavLink to="/schedule" className={navLinkClasses} onClick={closeMenu}>
                   Schedule
                 </NavLink>
