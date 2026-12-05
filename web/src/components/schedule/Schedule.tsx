@@ -137,7 +137,9 @@ function ScheduleGrid({
   onTeacherSaved: (message: string) => void;
 }) {
   return (
-    <div className="mt-6 overflow-x-auto">
+    // relative keeps the screen-reader-only text in empty cells (positioned absolutely) inside this
+    // scroll area. Without it that text can sit past the screen's right edge and widen the page on a phone.
+    <div className="relative mt-6 overflow-x-auto">
       <table aria-labelledby={labelledBy} className="w-full min-w-xl table-fixed border-collapse text-sm">
         <thead>
           <tr>

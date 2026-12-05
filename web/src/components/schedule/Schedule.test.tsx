@@ -149,6 +149,11 @@ describe("Schedule", () => {
     expect(coverage(youth!, "Covered").parentElement).toHaveClass("bg-green-100");
     expect(coverage(gospelDoctrine!, "Uncovered").parentElement).toHaveClass("bg-red-100");
 
+    // The grid scrolls sideways on a phone. Its scroll area is positioned, so the hidden "No class"
+    // text in an empty cell stays inside it instead of widening the page.
+    expect(table.parentElement).toHaveClass("relative", "overflow-x-auto");
+    expect(within(gospelDoctrine!).getByText("No class")).toHaveClass("sr-only");
+
     expect(loadingStatus()).toBeEmptyDOMElement();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
