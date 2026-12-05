@@ -13,10 +13,12 @@ interface Props {
   presenter?: SignedInLayoutPresenter;
 }
 
-const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700";
+// Blue-700 is too dark against the dark navbar for a visible ring, so dark mode uses blue-400.
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:focus-visible:outline-blue-400";
 
 const navLinkClasses = ({ isActive }: { isActive: boolean }) =>
-  `rounded-md px-2 py-1 font-medium hover:bg-gray-100 dark:hover:bg-gray-800 ${focusRing} ${
+  `rounded-md px-2 py-1 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 ${focusRing} ${
     isActive ? "underline underline-offset-4" : ""
   }`;
 
@@ -50,7 +52,7 @@ export default function SignedInLayout(props: Props) {
 
   return (
     <>
-      <header className="border-b border-gray-300 dark:border-gray-700">
+      <header className="border-b border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-gray-800">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
           <p className="text-lg font-bold">Sunday School Scheduler</p>
           <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +72,7 @@ export default function SignedInLayout(props: Props) {
             <button
               type="button"
               onClick={() => void presenterRef.current!.logOut(token!)}
-              className={`rounded-md border border-gray-400 px-3 py-1.5 font-medium hover:bg-gray-100 dark:hover:bg-gray-800 ${focusRing}`}
+              className={`rounded-md border border-gray-400 px-3 py-1.5 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 ${focusRing}`}
             >
               Sign out
             </button>
