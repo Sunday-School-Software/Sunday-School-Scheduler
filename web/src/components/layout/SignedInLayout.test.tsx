@@ -105,7 +105,7 @@ describe("SignedInLayout", () => {
       return { button, menu, user: userEvent.setup() };
     }
 
-    it("starts closed, opens and closes from the menu button, and stays a row from sm up", async () => {
+    it("starts closed, opens over the page from the right, and closes from its close button", async () => {
       const { button, menu, user } = await openableMenu();
 
       expect(button).toHaveClass("sm:hidden");
@@ -117,14 +117,38 @@ describe("SignedInLayout", () => {
 
       await user.click(button);
       expect(button).toHaveAttribute("aria-expanded", "true");
-      // Open, it slides in from the right, with its links and Sign out on the right.
-      expect(menu).toHaveClass("visible", "translate-x-0", "right-0", "items-end", "transition-[translate,visibility]");
+      // Open, it's a full-height panel that slides in from the right, with its links and Sign out
+      // on the right, and focus moves into it because it covers the Menu button.
+      expect(menu).toHaveClass("visible", "translate-x-0", "fixed", "inset-y-0", "right-0", "items-end");
       expect(menu).not.toHaveClass("invisible", "translate-x-full");
       expect(screen.getByRole("navigation", { name: "Pages" })).toHaveClass("items-end");
+      const close = screen.getByRole("button", { name: "Close menu" });
+      expect(close).toHaveFocus();
 
-      await user.click(button);
+      await user.click(close);
       expect(button).toHaveAttribute("aria-expanded", "false");
       expect(menu).toHaveClass("invisible", "translate-x-full");
+      expect(button).toHaveFocus();
+    });
+
+    it("darkens the page while open, keeps it out of reach, and closes on a tap outside", async () => {
+      const { button, menu, user } = await openableMenu();
+      const backdrop = menu.nextElementSibling as HTMLElement;
+      const page = screen.getByText("Schedule page").parentElement!;
+
+      expect(backdrop).toHaveClass("bg-black/50", "opacity-0", "pointer-events-none", "sm:hidden");
+      expect(page).not.toHaveAttribute("inert");
+
+      await user.click(button);
+      expect(backdrop).toHaveClass("opacity-100");
+      expect(backdrop).not.toHaveClass("pointer-events-none");
+      expect(page).toHaveAttribute("inert");
+
+      await user.click(backdrop);
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(backdrop).toHaveClass("opacity-0");
+      expect(page).not.toHaveAttribute("inert");
+      expect(button).toHaveFocus();
     });
 
     it("opens from the keyboard, and Escape closes it and puts focus back on the button", async () => {
@@ -133,6 +157,7 @@ describe("SignedInLayout", () => {
       button.focus();
       await user.keyboard("{Enter}");
       expect(button).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("button", { name: "Close menu" })).toHaveFocus();
 
       await user.tab();
       expect(screen.getByRole("link", { name: "Schedule" })).toHaveFocus();

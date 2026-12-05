@@ -37,6 +37,7 @@ export default function SignedInLayout(props: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const listener: SignedInLayoutView = {
     setCaller,
@@ -57,20 +58,44 @@ export default function SignedInLayout(props: Props) {
 
   const leader = caller != null && isLeader(caller);
   const closeMenu = () => setMenuOpen(false);
+  const closeMenuAndRefocus = () => {
+    closeMenu();
+    menuButtonRef.current?.focus();
+  };
 
   const closeMenuOnEscape = (event: KeyboardEvent) => {
     if (event.key === "Escape" && menuOpen) {
-      closeMenu();
-      menuButtonRef.current?.focus();
+      closeMenuAndRefocus();
     }
   };
 
+  // The open menu covers the Menu button, so focus moves into it.
+  useEffect(() => {
+    if (menuOpen) {
+      closeButtonRef.current?.focus();
+    }
+  }, [menuOpen]);
+
+  // From sm up the links are a row, so a menu left open while the window widens would only leave
+  // the page dimmed and unusable.
+  useEffect(() => {
+    if (!menuOpen || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const wide = window.matchMedia("(min-width: 40rem)");
+    const closeIfWide = () => {
+      if (wide.matches) {
+        closeMenu();
+      }
+    };
+    wide.addEventListener("change", closeIfWide);
+    return () => wide.removeEventListener("change", closeIfWide);
+  }, [menuOpen]);
+
   return (
     <>
-      {/* overflow-x-clip hides the closed menu off the right edge without a sideways scrollbar,
-          while still letting the open menu hang below the header. */}
       <header
-        className="relative overflow-x-clip border-b border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-gray-800"
+        className="border-b border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-gray-800"
         onKeyDown={closeMenuOnEscape}
       >
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
@@ -91,18 +116,31 @@ export default function SignedInLayout(props: Props) {
               <span className="sr-only">Menu</span>
             </button>
           )}
-          {/* One copy of the links for both widths. Below sm a leader's slide in from the right as a
-              panel under the header while the menu is open; invisible keeps them out of the tab order
-              when closed, and transitioning it lets the panel finish sliding out first. From sm up
-              they're always a row. */}
+          {/* One copy of the links for both widths. Below sm a leader's are a full-height panel that
+              slides in from the right over the page while the menu is open; invisible keeps them out
+              of the tab order when closed, and transitioning it lets the panel finish sliding out
+              first. From sm up they're always a row. */}
           <div
             id={menuId}
             className={
               leader
-                ? `${menuOpen ? "visible translate-x-0" : "invisible translate-x-full"} absolute top-full right-0 z-10 flex w-56 flex-col items-end gap-2 rounded-bl-md border-b border-l border-gray-300 bg-gray-100 p-4 shadow-md transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none dark:border-gray-700 dark:bg-gray-800 sm:visible sm:static sm:w-auto sm:translate-x-0 sm:flex-row sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:transition-none dark:sm:bg-transparent`
+                ? `${menuOpen ? "visible translate-x-0" : "invisible translate-x-full"} fixed inset-y-0 right-0 z-50 flex w-64 max-w-[80vw] flex-col items-end gap-2 overflow-y-auto border-l border-gray-300 bg-gray-100 p-4 shadow-xl transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none dark:border-gray-700 dark:bg-gray-800 sm:visible sm:static sm:z-auto sm:w-auto sm:max-w-none sm:translate-x-0 sm:flex-row sm:items-center sm:overflow-visible sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:transition-none dark:sm:bg-transparent`
                 : "flex items-center gap-2"
             }
           >
+            {leader && (
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={closeMenuAndRefocus}
+                className={`mb-2 rounded-md p-1.5 hover:bg-gray-200 sm:hidden dark:hover:bg-gray-700 ${focusRing}`}
+              >
+                <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor">
+                  <path d="M5 5l10 10M15 5L5 15" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+                <span className="sr-only">Close menu</span>
+              </button>
+            )}
             {leader && (
               <nav aria-label="Pages" className="flex flex-col items-end gap-1 sm:flex-row">
                 <NavLink to="/schedule" className={navLinkClasses} onClick={closeMenu}>
@@ -124,16 +162,30 @@ export default function SignedInLayout(props: Props) {
               Sign out
             </button>
           </div>
+          {leader && (
+            // Darkens the page behind the open menu; a tap on it closes the menu. Screen readers
+            // and keyboards don't need it: the page is inert and Escape closes the menu.
+            <div
+              aria-hidden="true"
+              onClick={closeMenuAndRefocus}
+              className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-200 motion-reduce:transition-none sm:hidden ${
+                menuOpen ? "opacity-100" : "pointer-events-none opacity-0"
+              }`}
+            />
+          )}
         </div>
       </header>
-      {caller ? (
-        <Outlet context={caller} />
-      ) : (
-        <main className="mx-auto max-w-2xl px-4 py-8">
-          <div role="status">{!errorMessage && <p>Loading…</p>}</div>
-          <ErrorMessage message={errorMessage} />
-        </main>
-      )}
+      {/* Behind the open menu, the page can't be clicked, tabbed to or read out. */}
+      <div inert={menuOpen}>
+        {caller ? (
+          <Outlet context={caller} />
+        ) : (
+          <main className="mx-auto max-w-2xl px-4 py-8">
+            <div role="status">{!errorMessage && <p>Loading…</p>}</div>
+            <ErrorMessage message={errorMessage} />
+          </main>
+        )}
+      </div>
     </>
   );
 }
