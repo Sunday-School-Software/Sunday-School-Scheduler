@@ -92,6 +92,16 @@ export default function SignedInLayout(props: Props) {
     return () => wide.removeEventListener("change", closeIfWide);
   }, [menuOpen]);
 
+  const signOutButton = (
+    <button
+      type="button"
+      onClick={() => void presenterRef.current!.logOut(token!)}
+      className={`rounded-md border border-gray-400 px-3 py-1.5 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 ${focusRing}`}
+    >
+      Sign out
+    </button>
+  );
+
   return (
     <>
       <header
@@ -120,58 +130,50 @@ export default function SignedInLayout(props: Props) {
               slides in from the right over the page while the menu is open; invisible keeps them out
               of the tab order when closed, and transitioning it lets the panel finish sliding out
               first. From sm up they're always a row. */}
-          <div
-            id={menuId}
-            className={
-              leader
-                ? `${menuOpen ? "visible translate-x-0" : "invisible translate-x-full"} fixed inset-y-0 right-0 z-50 flex w-64 max-w-[80vw] flex-col items-end gap-2 overflow-y-auto border-l border-gray-300 bg-gray-100 p-4 shadow-xl transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none dark:border-gray-700 dark:bg-gray-800 sm:visible sm:static sm:z-auto sm:w-auto sm:max-w-none sm:translate-x-0 sm:flex-row sm:items-center sm:overflow-visible sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:transition-none dark:sm:bg-transparent`
-                : "flex items-center gap-2"
-            }
-          >
-            {leader && (
-              <button
-                ref={closeButtonRef}
-                type="button"
+          {leader ? (
+            // A screen-sized layer that clips the closed panel waiting off the right edge. Without it,
+            // phone browsers count the panel as page width and zoom the whole page out to fit it.
+            <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden sm:pointer-events-auto sm:static sm:overflow-visible">
+              {/* Darkens the page behind the open menu; a tap on it closes the menu. Screen readers
+                  and keyboards don't need it: the page is inert and Escape closes the menu. */}
+              <div
+                aria-hidden="true"
                 onClick={closeMenuAndRefocus}
-                className={`mb-2 rounded-md p-1.5 hover:bg-gray-200 sm:hidden dark:hover:bg-gray-700 ${focusRing}`}
+                className={`absolute inset-0 bg-black/50 transition-opacity duration-200 motion-reduce:transition-none sm:hidden ${
+                  menuOpen ? "pointer-events-auto opacity-100" : "opacity-0"
+                }`}
+              />
+              <div
+                id={menuId}
+                className={`${menuOpen ? "visible translate-x-0" : "invisible translate-x-full"} pointer-events-auto absolute inset-y-0 right-0 flex w-64 max-w-[80vw] flex-col items-end gap-2 overflow-y-auto border-l border-gray-300 bg-gray-100 p-4 shadow-xl transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none dark:border-gray-700 dark:bg-gray-800 sm:visible sm:static sm:w-auto sm:max-w-none sm:translate-x-0 sm:flex-row sm:items-center sm:overflow-visible sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:transition-none dark:sm:bg-transparent`}
               >
-                <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor">
-                  <path d="M5 5l10 10M15 5L5 15" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-                <span className="sr-only">Close menu</span>
-              </button>
-            )}
-            {leader && (
-              <nav aria-label="Pages" className="flex flex-col items-end gap-1 sm:flex-row">
-                <NavLink to="/schedule" className={navLinkClasses} onClick={closeMenu}>
-                  Schedule
-                </NavLink>
-                <NavLink to="/people" className={navLinkClasses} onClick={closeMenu}>
-                  People
-                </NavLink>
-                <NavLink to="/assignments" className={navLinkClasses} onClick={closeMenu}>
-                  Your assignments
-                </NavLink>
-              </nav>
-            )}
-            <button
-              type="button"
-              onClick={() => void presenterRef.current!.logOut(token!)}
-              className={`rounded-md border border-gray-400 px-3 py-1.5 font-medium hover:bg-gray-200 dark:hover:bg-gray-700 ${focusRing}`}
-            >
-              Sign out
-            </button>
-          </div>
-          {leader && (
-            // Darkens the page behind the open menu; a tap on it closes the menu. Screen readers
-            // and keyboards don't need it: the page is inert and Escape closes the menu.
-            <div
-              aria-hidden="true"
-              onClick={closeMenuAndRefocus}
-              className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-200 motion-reduce:transition-none sm:hidden ${
-                menuOpen ? "opacity-100" : "pointer-events-none opacity-0"
-              }`}
-            />
+                <button
+                  ref={closeButtonRef}
+                  type="button"
+                  onClick={closeMenuAndRefocus}
+                  className={`mb-2 rounded-md p-1.5 hover:bg-gray-200 sm:hidden dark:hover:bg-gray-700 ${focusRing}`}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor">
+                    <path d="M5 5l10 10M15 5L5 15" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                  <span className="sr-only">Close menu</span>
+                </button>
+                <nav aria-label="Pages" className="flex flex-col items-end gap-1 sm:flex-row">
+                  <NavLink to="/schedule" className={navLinkClasses} onClick={closeMenu}>
+                    Schedule
+                  </NavLink>
+                  <NavLink to="/people" className={navLinkClasses} onClick={closeMenu}>
+                    People
+                  </NavLink>
+                  <NavLink to="/assignments" className={navLinkClasses} onClick={closeMenu}>
+                    Your assignments
+                  </NavLink>
+                </nav>
+                {signOutButton}
+              </div>
+            </div>
+          ) : (
+            signOutButton
           )}
         </div>
       </header>

@@ -119,7 +119,7 @@ describe("SignedInLayout", () => {
       expect(button).toHaveAttribute("aria-expanded", "true");
       // Open, it's a full-height panel that slides in from the right, with its links and Sign out
       // on the right, and focus moves into it because it covers the Menu button.
-      expect(menu).toHaveClass("visible", "translate-x-0", "fixed", "inset-y-0", "right-0", "items-end");
+      expect(menu).toHaveClass("visible", "translate-x-0", "absolute", "inset-y-0", "right-0", "items-end");
       expect(menu).not.toHaveClass("invisible", "translate-x-full");
       expect(screen.getByRole("navigation", { name: "Pages" })).toHaveClass("items-end");
       const close = screen.getByRole("button", { name: "Close menu" });
@@ -133,15 +133,19 @@ describe("SignedInLayout", () => {
 
     it("darkens the page while open, keeps it out of reach, and closes on a tap outside", async () => {
       const { button, menu, user } = await openableMenu();
-      const backdrop = menu.nextElementSibling as HTMLElement;
+      const backdrop = menu.previousElementSibling as HTMLElement;
       const page = screen.getByText("Schedule page").parentElement!;
 
-      expect(backdrop).toHaveClass("bg-black/50", "opacity-0", "pointer-events-none", "sm:hidden");
+      // The drawer and backdrop sit in a screen-sized layer that clips the closed drawer, so a phone
+      // doesn't count it as page width and zoom the page out. Closed, the layer lets taps through.
+      const layer = menu.parentElement!;
+      expect(layer).toHaveClass("fixed", "inset-0", "overflow-hidden", "pointer-events-none", "sm:static");
+      expect(backdrop).toHaveClass("bg-black/50", "opacity-0", "sm:hidden");
+      expect(backdrop).not.toHaveClass("pointer-events-auto");
       expect(page).not.toHaveAttribute("inert");
 
       await user.click(button);
-      expect(backdrop).toHaveClass("opacity-100");
-      expect(backdrop).not.toHaveClass("pointer-events-none");
+      expect(backdrop).toHaveClass("opacity-100", "pointer-events-auto");
       expect(page).toHaveAttribute("inert");
 
       await user.click(backdrop);
