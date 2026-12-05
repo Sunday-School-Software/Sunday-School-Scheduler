@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { TOKEN_KEY } from "../session/SessionContexts.ts";
 import SessionProvider from "../session/SessionProvider.tsx";
 import SignedInLayout from "./SignedInLayout.tsx";
@@ -16,6 +17,30 @@ afterEach(() => {
   localStorage.clear();
   globalThis.fetch = originalFetch;
 });
+
+function mockCaller(role: "leader" | "teacher") {
+  globalThis.fetch = jest.fn<typeof fetch>().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: () => Promise.resolve({ name: "Sister Lee", role }),
+  } as Response);
+}
+
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <SessionProvider>
+        <Routes>
+          <Route element={<SignedInLayout />}>
+            <Route path="/schedule" element={<p>Schedule page</p>} />
+            <Route path="/people" element={<p>People page</p>} />
+            <Route path="/assignments" element={<p>Assignments page</p>} />
+          </Route>
+        </Routes>
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+}
 
 describe("SignedInLayout", () => {
   it("lets the navbar span the window instead of a narrow centered column", () => {
@@ -69,5 +94,71 @@ describe("SignedInLayout", () => {
     for (const control of controls) {
       expect(control).toHaveClass("hover:bg-gray-200", "dark:hover:bg-gray-700", "dark:focus-visible:outline-blue-400");
     }
+  });
+
+  describe("menu on a phone", () => {
+    async function openableMenu() {
+      mockCaller("leader");
+      renderAt("/schedule");
+      const button = await screen.findByRole("button", { name: "Menu" });
+      const menu = document.getElementById(button.getAttribute("aria-controls")!)!;
+      return { button, menu, user: userEvent.setup() };
+    }
+
+    it("starts closed, opens and closes from the menu button, and stays a row from sm up", async () => {
+      const { button, menu, user } = await openableMenu();
+
+      expect(button).toHaveClass("sm:hidden");
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(menu).toHaveClass("hidden", "sm:flex");
+      expect(menu).toContainElement(screen.getByRole("link", { name: "Schedule" }));
+      expect(menu).toContainElement(screen.getByRole("button", { name: "Sign out" }));
+
+      await user.click(button);
+      expect(button).toHaveAttribute("aria-expanded", "true");
+      expect(menu).toHaveClass("flex");
+      expect(menu).not.toHaveClass("hidden");
+
+      await user.click(button);
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(menu).toHaveClass("hidden");
+    });
+
+    it("opens from the keyboard, and Escape closes it and puts focus back on the button", async () => {
+      const { button, menu, user } = await openableMenu();
+
+      button.focus();
+      await user.keyboard("{Enter}");
+      expect(button).toHaveAttribute("aria-expanded", "true");
+
+      await user.tab();
+      expect(screen.getByRole("link", { name: "Schedule" })).toHaveFocus();
+      await user.keyboard("{Escape}");
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(menu).toHaveClass("hidden");
+      expect(button).toHaveFocus();
+    });
+
+    it("closes after choosing a link, goes to that page and still marks the active link", async () => {
+      const { button, menu, user } = await openableMenu();
+
+      await user.click(button);
+      await user.click(screen.getByRole("link", { name: "People" }));
+
+      expect(screen.getByText("People page")).toBeInTheDocument();
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(menu).toHaveClass("hidden");
+      expect(screen.getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("link", { name: "People" })).toHaveClass("underline");
+    });
+
+    it("gives a teacher, who has only Sign out, no menu button and keeps Sign out in view", async () => {
+      mockCaller("teacher");
+      renderAt("/assignments");
+
+      expect(await screen.findByText("Assignments page")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Sign out" }).parentElement).not.toHaveClass("hidden");
+    });
   });
 });

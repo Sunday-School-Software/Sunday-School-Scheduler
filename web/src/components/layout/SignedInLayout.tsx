@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { isLeader, type Caller } from "../../model/Caller.ts";
 import {
@@ -24,7 +24,8 @@ const navLinkClasses = ({ isActive }: { isActive: boolean }) =>
 
 // The header every signed-in page shares, with Sign out, and links between the
 // schedule, the people page and the leader's own assignments for leaders. It loads who's signed
-// in first, and shows the page once it knows.
+// in first, and shows the page once it knows. On a phone, a leader's links and Sign out fold into
+// a menu button; a teacher has only Sign out, so it stays in view.
 export default function SignedInLayout(props: Props) {
   const [caller, setCaller] = useState<Caller | null>(null);
   const { errorMessage, displayErrorMessage } = useErrorMessage();
@@ -32,6 +33,10 @@ export default function SignedInLayout(props: Props) {
   const navigate = useNavigate();
   const { token } = useSession();
   const { clearSession } = useSessionActions();
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   const listener: SignedInLayoutView = {
     setCaller,
@@ -50,21 +55,59 @@ export default function SignedInLayout(props: Props) {
     void presenterRef.current!.loadCaller(token!);
   }, [token]);
 
+  const leader = caller != null && isLeader(caller);
+  const closeMenu = () => setMenuOpen(false);
+
+  const closeMenuOnEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && menuOpen) {
+      closeMenu();
+      menuButtonRef.current?.focus();
+    }
+  };
+
   return (
     <>
-      <header className="border-b border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-gray-800">
+      <header
+        className="border-b border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-gray-800"
+        onKeyDown={closeMenuOnEscape}
+      >
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
           <p className="font-heading text-lg font-bold">Sunday School Scheduler</p>
-          <div className="flex flex-wrap items-center gap-2">
-            {caller && isLeader(caller) && (
-              <nav aria-label="Pages" className="flex gap-1">
-                <NavLink to="/schedule" className={navLinkClasses}>
+          {leader && (
+            <button
+              ref={menuButtonRef}
+              type="button"
+              aria-expanded={menuOpen}
+              aria-controls={menuId}
+              onClick={() => setMenuOpen(!menuOpen)}
+              className={`rounded-md border border-gray-400 p-1.5 hover:bg-gray-200 sm:hidden dark:hover:bg-gray-700 ${focusRing}`}
+            >
+              {/* Icon only, with the name for screen readers, so it fits beside the app name at 320px. */}
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor">
+                <path d="M3 5h14M3 10h14M3 15h14" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+              <span className="sr-only">Menu</span>
+            </button>
+          )}
+          {/* One copy of the links for both widths: below sm a leader's sit in a column that only
+              shows while the menu is open, and from sm up they're always a row. */}
+          <div
+            id={menuId}
+            className={
+              leader
+                ? `${menuOpen ? "flex" : "hidden"} w-full flex-col items-start gap-2 sm:flex sm:w-auto sm:flex-row sm:items-center`
+                : "flex items-center gap-2"
+            }
+          >
+            {leader && (
+              <nav aria-label="Pages" className="flex flex-col items-start gap-1 sm:flex-row">
+                <NavLink to="/schedule" className={navLinkClasses} onClick={closeMenu}>
                   Schedule
                 </NavLink>
-                <NavLink to="/people" className={navLinkClasses}>
+                <NavLink to="/people" className={navLinkClasses} onClick={closeMenu}>
                   People
                 </NavLink>
-                <NavLink to="/assignments" className={navLinkClasses}>
+                <NavLink to="/assignments" className={navLinkClasses} onClick={closeMenu}>
                   Your assignments
                 </NavLink>
               </nav>
