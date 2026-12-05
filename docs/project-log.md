@@ -66,4 +66,5 @@ Hours logged as I work, starting 11/18/2026.
 | 12/2/2026 | Wrote the retrospective and fixed some other inconsistincies in the docs (#152). | 1 |
 | 12/4/2026 | Made the navbar span the full window width on desktop (#149) so the app name sits at the left edge and the page links and Sign out at the right, while it still wraps on a phone and the page content keeps its width; added a layout test | 0.25 |
 | 12/4/2026 | Gave the navbar its own background color (#150): light gray in light mode and dark gray in dark mode, with hover colors one step darker or lighter so they still show, and a lighter focus ring in dark mode so it keeps 3:1 contrast; checked each color pair's contrast and added a layout test | 0.25 |
-| **Total** | | **19.25** |
+| 12/4/2026 | Set headings (every h1 and h2) and the app name in a self-hosted serif font, Source Serif 4, defined once as a Tailwind theme variable so no visitor data goes to a font CDN; added a layout test and checked the built CSS | 0.25 |
+| **Total** | | **19.5** |

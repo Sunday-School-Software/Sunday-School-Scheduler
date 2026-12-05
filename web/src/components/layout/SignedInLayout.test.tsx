@@ -34,6 +34,18 @@ describe("SignedInLayout", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
   });
 
+  it("sets the app name in the heading font", () => {
+    render(
+      <MemoryRouter>
+        <SessionProvider>
+          <SignedInLayout />
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Sunday School Scheduler")).toHaveClass("font-heading");
+  });
+
   it("gives the navbar its own background, with hover and focus colors that show against it", async () => {
     // A leader, so the page links render too.
     globalThis.fetch = jest.fn<typeof fetch>().mockResolvedValue({
