@@ -15,3 +15,9 @@ export const coverageColors: Record<Coverage, string> = {
   tentative: "bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-100",
   uncovered: "bg-red-100 text-red-900 dark:bg-red-900/60 dark:text-red-100",
 };
+
+export const statusCoverage: Record<Status, Coverage> = {
+  confirmed: "covered",
+  pending: "tentative",
+  "substitute requested": "uncovered",
+};

@@ -4,6 +4,7 @@ import { formatDate } from "../../dates.ts";
 import type { Assignment, ResponseStatus } from "../../model/Assignment.ts";
 import { DashboardPresenter, type DashboardView } from "../../presenter/DashboardPresenter.ts";
 import { StatusBadge } from "../badge/Badge.tsx";
+import { coverageColors, statusCoverage } from "../badge/colors.ts";
 import ErrorMessage from "../error/ErrorMessage.tsx";
 import { useErrorMessage } from "../error/ErrorMessageHooks.ts";
 import { useSession, useSessionActions } from "../session/SessionHooks.ts";
@@ -125,7 +126,9 @@ function AssignmentCard({ assignment, isSaving, onRespond }: AssignmentCardProps
   const id = useId();
   const describedBy = `${id}-date ${id}-class`;
   return (
-    <li className="rounded-lg border border-gray-300 p-4 dark:border-gray-700">
+    <li
+      className={`rounded-lg border border-gray-300 p-4 dark:border-gray-700 ${coverageColors[statusCoverage[assignment.status]]}`}
+    >
       <p id={`${id}-date`} className="font-semibold">
         <time dateTime={assignment.date}>{formatDate(assignment.date)}</time>
       </p>
