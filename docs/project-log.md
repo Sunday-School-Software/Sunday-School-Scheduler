@@ -70,4 +70,5 @@ Hours logged as I work, starting 11/18/2026.
 | 12/4/2026 | Set headings (every h1 and h2) and the app name in a self-hosted serif font, Source Serif 4, defined once as a Tailwind theme variable so no visitor data goes to a font CDN; added a layout test and checked the built CSS | 0.25 |
 | 12/4/2026 | Folded a leader's navbar links and Sign out into a menu button on phone-width screens (#155), with aria-expanded and aria-controls, Escape to close and return focus, and closing after a link is chosen; teachers keep Sign out in view with no menu; added layout tests | 0.5 |
 | 12/8/2026 | Worked on the demo slides and script for the finals day pitch | 0.5 |
-| **Total** | | **21** |
+| 12/9/2026 | Wrote the CS 452 final project report | 0.5 |
+| **Total** | | **21.5** |
