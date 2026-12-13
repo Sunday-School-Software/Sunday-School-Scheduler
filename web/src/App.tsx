@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import Dashboard from "./components/dashboard/Dashboard.tsx";
 import { useCaller } from "./components/layout/CallerHooks.ts";
 import SignedInLayout from "./components/layout/SignedInLayout.tsx";
@@ -16,6 +17,19 @@ import { isLeader } from "./model/Caller.ts";
 // signed-out visitor opens sends them to /login.
 export default function App() {
   const { token } = useSession();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const titles: Record<string, string> = {
+      "/assignments": "My assignments",
+      "/schedule": "Schedule",
+      "/people": "People",
+      "/login": "Log in",
+      "/signup": "Sign up",
+      "/verify": "Verify email",
+    };
+    const page = titles[pathname];
+    document.title = page ? `${page} · Sunday School Scheduler` : "Sunday School Scheduler";
+  }, [pathname]);
   return token ? <SignedInRoutes /> : <SignedOutRoutes />;
 }
 
