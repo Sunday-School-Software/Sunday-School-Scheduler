@@ -86,6 +86,13 @@ Deployment moved from Milestone 1 to Milestone 2, but it's still part of the MVP
 - **What it needs first:** evidence that the instance's cost or upkeep is a problem. Design §6 says the same routes could then move to Lambda behind API Gateway, with the role checks still on the server.
 - **How to help:** if you know Lambda and API Gateway, open an issue comparing their cost and upkeep with the EC2 instance's once the app has run for a while.
 
+### 10. Add a confirmed lesson to your calendar (Idea)
+
+- **What a user could do:** after a teacher confirms an assignment, an "Add to calendar" button puts the lesson on the calendar they already use: iPhone, Google Calendar, Outlook or another one.
+- **Why it isn't in the MVP:** the MVP's goals ([design §2](design.md#2-goals-and-non-goals)) end at the teacher's confirmation. A calendar entry helps teachers remember, but it doesn't help a class get a teacher.
+- **What it needs first:** a decision on the event's time. A class stores only its date, not when it meets, so the event would be all-day unless the ward's class time becomes a setting. A common approach is an `.ics` file, which iPhone, Outlook and most other calendars open, plus a link that opens Google Calendar's new-event page.
+- **How to help:** if you're a teacher, say whether you'd use the button and which calendar you use. If you've built calendar links before, open an issue proposing the approach.
+
 ## Non-goals
 
 These are out of scope ([design §2](design.md#2-goals-and-non-goals)). If you think one should change, see below.
