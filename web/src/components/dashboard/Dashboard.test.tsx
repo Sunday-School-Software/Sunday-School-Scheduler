@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { Assignment, ResponseStatus } from "../../model/Assignment.ts";
 import { GENERIC_ERROR_MESSAGE } from "../../model/errors.ts";
+import { coverageColors } from "../badge/colors.ts";
 import { TOKEN_KEY } from "../session/SessionContexts.ts";
 import SessionProvider from "../session/SessionProvider.tsx";
 import Dashboard from "./Dashboard.tsx";
@@ -357,6 +358,47 @@ describe("Dashboard", () => {
 
       const remaining = await within(card).findByRole("button", { name: "Request a substitute" });
       await waitFor(() => expect(remaining).toHaveAttribute("aria-disabled", "false"));
+    });
+
+    it("colors each assignment card by the schedule coverage its status causes", async () => {
+      const confirmed: Assignment = {
+        classId: "c2",
+        className: "Youth Sunday School",
+        date: "2026-11-29",
+        status: "confirmed",
+      };
+      const subRequested: Assignment = {
+        classId: "c3",
+        className: "Primary",
+        date: "2026-12-06",
+        status: "substitute requested",
+      };
+      mockApi([pending, confirmed, subRequested], () =>
+        Promise.resolve(response(200, { assignment: { ...pending, status: "confirmed" } })),
+      );
+      const user = userEvent.setup();
+      renderDashboard();
+
+      const pendingCard = await findCard("Gospel Doctrine");
+      const confirmedCard = await findCard("Youth Sunday School");
+      const uncoveredCard = await findCard("Primary");
+
+      for (const cls of coverageColors.tentative.split(" ")) {
+        expect(pendingCard).toHaveClass(cls);
+      }
+      for (const cls of coverageColors.covered.split(" ")) {
+        expect(confirmedCard).toHaveClass(cls);
+      }
+      for (const cls of coverageColors.uncovered.split(" ")) {
+        expect(uncoveredCard).toHaveClass(cls);
+      }
+
+      await user.click(within(pendingCard).getByRole("button", { name: "Confirm" }));
+      await waitFor(() => {
+        for (const cls of coverageColors.covered.split(" ")) {
+          expect(pendingCard).toHaveClass(cls);
+        }
+      });
     });
   });
 });
